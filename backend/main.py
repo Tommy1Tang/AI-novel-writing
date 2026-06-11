@@ -1,4 +1,21 @@
-# FastAPI 入口
+"""
+AI 故事编写引擎 - FastAPI 应用入口
+
+本模块是整个后端服务的入口文件，负责：
+1. 创建 FastAPI 应用实例
+2. 配置 CORS 跨域中间件
+3. 注册所有 API 路由
+4. 提供健康检查端点
+5. 启动 uvicorn 服务器
+
+启动方式：
+    python main.py
+    # 或
+    uvicorn main:app --host 127.0.0.1 --port 11259
+
+访问 http://127.0.0.1:11259/docs 查看 Swagger API 文档。
+"""
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -16,30 +33,33 @@ from api.events import router as events_router
 from api.foreshadows import router as foreshadows_router
 from api.quests import router as quests_router
 
-# 创建数据目录
+# 确保数据目录存在
 os.makedirs(settings.DATA_DIR, exist_ok=True)
 
-# 创建 FastAPI 应用
+# 创建 FastAPI 应用实例
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="AI 故事编写引擎 API"
+    description="AI 故事编写引擎 API - 支持 AI 辅助的故事创作、角色管理、场景管理等功能"
 )
 
-# CORS 配置
+# 配置 CORS 中间件（允许前端跨域请求）
+# 生产环境应限制 allow_origins 为具体域名
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["*"],           # 允许所有来源（开发环境）
+    allow_credentials=True,        # 允许携带凭证
+    allow_methods=["*"],           # 允许所有 HTTP 方法
+    allow_headers=["*"],           # 允许所有请求头
 )
 
-# 注册路由
+# ==================== 注册路由 ====================
+# 故事管理（顶级路由）
 app.include_router(stories_router, prefix="/api/stories", tags=["stories"])
+
+# 故事子资源（需要 story_id 路径参数）
 app.include_router(features_router, prefix="/api/stories/{story_id}/features", tags=["features"])
 app.include_router(locations_router, prefix="/api/stories/{story_id}/locations", tags=["locations"])
-app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 app.include_router(relationships_router, prefix="/api/stories/{story_id}/relationships", tags=["relationships"])
 app.include_router(items_router, prefix="/api/stories/{story_id}/items", tags=["items"])
 app.include_router(characters_router, prefix="/api/stories/{story_id}/characters", tags=["characters"])
@@ -48,9 +68,18 @@ app.include_router(events_router, prefix="/api/stories/{story_id}/events", tags=
 app.include_router(foreshadows_router, prefix="/api/stories/{story_id}/foreshadows", tags=["foreshadows"])
 app.include_router(quests_router, prefix="/api/stories/{story_id}/quests", tags=["quests"])
 
+# 系统设置（顶级路由）
+app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
+
 
 @app.get("/")
 async def root():
+    """
+    根路径 - 返回应用基本信息
+
+    Returns:
+        {"name": "...", "version": "...", "status": "running"}
+    """
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
@@ -60,14 +89,23 @@ async def root():
 
 @app.get("/health")
 async def health():
+    """
+    健康检查端点
+
+    用于监控和负载均衡器检查服务是否正常运行。
+
+    Returns:
+        {"status": "healthy"}
+    """
     return {"status": "healthy"}
 
 
 if __name__ == "__main__":
+    # 直接运行 python main.py 时启动 uvicorn 服务器
     import uvicorn
     uvicorn.run(
         "main:app",
         host=settings.HOST,
         port=settings.PORT,
-        reload=settings.DEBUG
+        reload=settings.DEBUG  # 调试模式下开启热重载
     )

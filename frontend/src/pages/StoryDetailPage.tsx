@@ -1,14 +1,31 @@
+/**
+ * 故事详情页面
+ *
+ * 展示故事的详细信息，并提供进入各子功能的入口。
+ *
+ * 功能：
+ * - 显示故事基本信息（名称、简介、状态、统计数据）
+ * - 提供功能入口：故事编写、角色管理、场景管理、物品管理
+ * - 返回故事列表
+ */
+
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Spin, Descriptions, Tabs } from 'antd';
 import { ArrowLeftOutlined, SettingOutlined, TeamOutlined, EnvironmentOutlined, BookOutlined, CrownOutlined } from '@ant-design/icons';
 import { useStoryStore } from '../stores/storyStore';
 
+/**
+ * StoryDetailPage 组件
+ *
+ * 故事详情页面，展示故事信息和功能入口。
+ */
 export default function StoryDetailPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
   const { currentStory, loading, fetchStory, clearCurrentStory } = useStoryStore();
 
+  // 加载故事详情，离开时清除
   useEffect(() => {
     if (storyId) {
       fetchStory(storyId);
@@ -16,6 +33,7 @@ export default function StoryDetailPage() {
     return () => clearCurrentStory();
   }, [storyId, fetchStory, clearCurrentStory]);
 
+  // 加载中状态
   if (loading || !currentStory) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -24,6 +42,11 @@ export default function StoryDetailPage() {
     );
   }
 
+  /**
+   * 功能标签页配置
+   *
+   * 每个标签对应一个功能模块的入口。
+   */
   const tabItems = [
     {
       key: 'chat',
@@ -89,6 +112,7 @@ export default function StoryDetailPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {/* 顶部导航栏 */}
       <div className="bg-white shadow-sm">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/stories')}>
@@ -99,6 +123,7 @@ export default function StoryDetailPage() {
       </div>
 
       <div className="max-w-6xl mx-auto px-6 py-6">
+        {/* 故事基本信息卡片 */}
         <Card className="mb-6">
           <Descriptions column={3}>
             <Descriptions.Item label="故事名称">{currentStory.name}</Descriptions.Item>
@@ -110,6 +135,7 @@ export default function StoryDetailPage() {
           </Descriptions>
         </Card>
 
+        {/* 功能标签页 */}
         <Tabs defaultActiveKey="chat" items={tabItems} />
       </div>
     </div>

@@ -1,4 +1,25 @@
-# 故事编写对话 API
+"""
+故事编写对话 API
+
+本模块实现了 AI 故事编写的核心对话功能，是系统最重要的 API 模块。
+
+核心流程：
+1. 用户发送编写指令
+2. 系统构建写作上下文（角色、场景、章节历史等）
+3. 调用 LLM 流式生成章节内容
+4. 保存章节为草稿状态
+5. 用户确认后，提取新实体（角色、场景、物品）并保存
+
+API 端点：
+- POST /chat: 故事编写对话（流式输出）
+- POST /chat/confirm: 确认保存章节（提取实体）
+- POST /chat/regenerate: 重新生成章节
+
+技术细节：
+- 使用 SSE（Server-Sent Events）实现流式输出
+- 对话上下文存储在内存中（生产环境应使用 Redis）
+"""
+
 import json
 import logging
 import asyncio
@@ -19,20 +40,37 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# 临时存储对话上下文（生产环境应使用 Redis）
+# 对话上下文临时存储（生产环境应使用 Redis 替代）
+# 结构：{conversation_id: [{"role": "user/assistant", "content": "..."}]}
 _conversation_contexts = {}
 
 
 # ==================== 请求模型 ====================
 
 class ChatRequest(BaseModel):
-    """故事编写对话请求"""
+    """
+    故事编写对话请求
+
+    Attributes:
+        message: 编写指令（如「写一个开篇章节，主角是一个山村少年」）
+        conversation_id: 对话 ID，用于延续对话；不传则创建新对话
+    """
     message: str = Field(..., description="编写指令")
     conversation_id: Optional[str] = Field(None, description="对话ID，用于延续对话")
 
 
 class ConfirmRequest(BaseModel):
-    """确认保存请求"""
+    """
+    确认保存请求
+
+    用户确认保存章节时，可以选择是否创建从章节中提取的新实体。
+
+    Attributes:
+        chapter_id: 章节 ID
+        confirm_characters: 是否确认创建新角色
+        confirm_locations: 是否确认创建新场景
+        confirm_items: 是否确认创建新物品
+    """
     chapter_id: str = Field(..., description="章节ID")
     confirm_characters: bool = Field(True, description="确认创建新角色")
     confirm_locations: bool = Field(True, description="确认创建新场景")
@@ -40,23 +78,46 @@ class ConfirmRequest(BaseModel):
 
 
 class RegenerateRequest(BaseModel):
-    """重新生成请求"""
+    """
+    重新生成请求
+
+    Attributes:
+        conversation_id: 对话 ID，用于获取原始编写指令
+    """
     conversation_id: str = Field(..., description="对话ID")
 
 
 # ==================== 上下文构建 ====================
 
 async def build_writing_context(story_id: str, conversation_id: Optional[str] = None) -> dict:
-    """构建写作上下文"""
-    # 其他数据从故事独立 DB 获取
+    """
+    构建写作上下文
+
+    从故事数据库加载章节、角色、场景、物品、特征定义等信息，
+    作为 LLM 生成章节内容的上下文。
+
+    Args:
+        story_id: 故事 ID
+        conversation_id: 对话 ID（可选，用于获取对话历史）
+
+    Returns:
+        上下文字典，包含：
+        - story_id: 故事 ID
+        - chapters: 最近 5 章摘要
+        - characters: 角色列表（含特征值）
+        - locations: 场景列表
+        - items: 物品列表
+        - feature_definitions: 特征定义列表
+        - conversation_history: 对话历史
+    """
     session = get_session(story_id)
     try:
-        # 获取已有章节
+        # 获取已有章节（按章节号排序）
         chapters = session.query(Chapter).filter(
             Chapter.story_id == story_id
         ).order_by(Chapter.chapter_number).all()
 
-        # 获取角色列表
+        # 获取活跃角色列表
         characters = session.query(Character).filter(
             Character.story_id == story_id,
             Character.status == "active"
@@ -77,7 +138,7 @@ async def build_writing_context(story_id: str, conversation_id: Optional[str] = 
             FeatureDefinition.story_id == story_id
         ).all()
 
-        # 获取角色特征值
+        # 获取每个角色的特征值
         character_features = {}
         for char in characters:
             features = session.query(EntityFeature).filter(
@@ -93,9 +154,9 @@ async def build_writing_context(story_id: str, conversation_id: Optional[str] = 
                 for f in features
             ]
 
-        # 构建章节摘要
+        # 构建最近 5 章的摘要
         chapter_summaries = []
-        for ch in chapters[-5:]:  # 最近5章
+        for ch in chapters[-5:]:
             chapter_summaries.append({
                 "chapter_number": ch.chapter_number,
                 "title": ch.title,
@@ -148,14 +209,25 @@ async def build_writing_context(story_id: str, conversation_id: Optional[str] = 
 
 
 def build_system_prompt(context: dict) -> str:
-    """构建系统提示词"""
+    """
+    构建系统提示词
+
+    将故事上下文信息组装为 LLM 的系统提示词，
+    指导 LLM 按照故事设定生成章节内容。
+
+    Args:
+        context: build_writing_context 返回的上下文字典
+
+    Returns:
+        系统提示词字符串
+    """
     story_id = context["story_id"]
     characters = context["characters"]
     locations = context["locations"]
     items = context["items"]
     chapters = context["chapters"]
 
-    # 角色信息
+    # 格式化角色信息
     char_info = ""
     if characters:
         char_info = "\n".join([
@@ -163,7 +235,7 @@ def build_system_prompt(context: dict) -> str:
             for c in characters
         ])
 
-    # 场景信息
+    # 格式化场景信息
     loc_info = ""
     if locations:
         loc_info = "\n".join([
@@ -171,7 +243,7 @@ def build_system_prompt(context: dict) -> str:
             for l in locations
         ])
 
-    # 物品信息
+    # 格式化物品信息
     item_info = ""
     if items:
         item_info = "\n".join([
@@ -179,7 +251,7 @@ def build_system_prompt(context: dict) -> str:
             for i in items
         ])
 
-    # 章节历史
+    # 格式化章节历史
     chapter_info = ""
     if chapters:
         chapter_info = "\n".join([
@@ -230,7 +302,22 @@ async def generate_chapter_stream(
     user_message: str,
     conversation_history: list
 ) -> AsyncGenerator[dict, None]:
-    """流式生成章节内容"""
+    """
+    流式生成章节内容
+
+    调用 LLM 的流式接口，逐 token 返回生成内容。
+
+    Args:
+        system_prompt: 系统提示词
+        user_message: 用户编写指令
+        conversation_history: 对话历史
+
+    Yields:
+        流式事件字典：
+        - {"type": "content", "content": "文本片段"}
+        - {"type": "done"} - 生成完成
+        - {"type": "error", "message": "错误信息"} - 生成失败
+    """
     messages = [{"role": "system", "content": system_prompt}]
 
     # 添加对话历史
@@ -251,7 +338,24 @@ async def generate_chapter_stream(
 
 
 async def extract_entities(content: str, context: dict) -> dict:
-    """从章节内容中提取实体信息"""
+    """
+    从章节内容中提取实体信息
+
+    调用 LLM 分析章节内容，自动识别新出现的角色、场景、物品，
+    以及已有角色的特征变化。
+
+    Args:
+        content: 章节内容
+        context: 故事上下文
+
+    Returns:
+        提取结果字典：
+        - new_characters: 新角色列表
+        - new_locations: 新场景列表
+        - new_items: 新物品列表
+        - character_changes: 角色变化列表
+        - chapter_summary: 章节摘要
+    """
     characters = context["characters"]
     locations = context["locations"]
     items = context["items"]
@@ -317,8 +421,7 @@ async def extract_entities(content: str, context: dict) -> dict:
         )
 
         content = response.get("content", "")
-        # 尝试解析 JSON
-        # 处理可能的 markdown 代码块
+        # 处理可能的 markdown 代码块包裹
         if "```json" in content:
             content = content.split("```json")[1].split("```")[0]
         elif "```" in content:
@@ -339,7 +442,17 @@ async def extract_entities(content: str, context: dict) -> dict:
 # ==================== 实体创建 ====================
 
 def create_characters(session, story_id: str, characters_data: list) -> list:
-    """创建新角色"""
+    """
+    批量创建新角色
+
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+        characters_data: 角色数据列表
+
+    Returns:
+        创建的角色信息列表
+    """
     created = []
     for char_data in characters_data:
         character = Character(
@@ -360,7 +473,17 @@ def create_characters(session, story_id: str, characters_data: list) -> list:
 
 
 def create_locations(session, story_id: str, locations_data: list) -> list:
-    """创建新场景"""
+    """
+    批量创建新场景
+
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+        locations_data: 场景数据列表
+
+    Returns:
+        创建的场景信息列表
+    """
     created = []
     for loc_data in locations_data:
         location = Location(
@@ -379,7 +502,17 @@ def create_locations(session, story_id: str, locations_data: list) -> list:
 
 
 def create_items(session, story_id: str, items_data: list) -> list:
-    """创建新物品"""
+    """
+    批量创建新物品
+
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+        items_data: 物品数据列表
+
+    Returns:
+        创建的物品信息列表
+    """
     created = []
     for item_data in items_data:
         item = Item(
@@ -398,7 +531,18 @@ def create_items(session, story_id: str, items_data: list) -> list:
 
 
 def get_next_chapter_number(session, story_id: str) -> int:
-    """获取下一个章节号"""
+    """
+    获取下一个章节号
+
+    查询当前最大的章节号并加 1，如果是新故事则从 1 开始。
+
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+
+    Returns:
+        下一个章节号
+    """
     last_chapter = session.query(Chapter).filter(
         Chapter.story_id == story_id
     ).order_by(Chapter.chapter_number.desc()).first()
@@ -410,19 +554,30 @@ def get_next_chapter_number(session, story_id: str) -> int:
 
 @router.post("/chat")
 async def story_chat(story_id: str, request: ChatRequest):
-    """故事编写对话（流式）
+    """
+    故事编写对话（流式输出）
 
-    流式输出格式：
-    - data: {"type": "content", "content": "..."}  -- 章节内容
+    接收用户的编写指令，调用 LLM 流式生成章节内容。
+    生成完成后自动保存为草稿状态。
+
+    流式输出格式（SSE）：
+    - data: {"type": "content", "content": "..."}  -- 文本片段
     - data: {"type": "done", "chapter_id": "...", "word_count": N}  -- 完成
     - data: {"type": "error", "message": "..."}  -- 错误
+
+    Args:
+        story_id: 故事 ID（路径参数）
+        request: 对话请求体
+
+    Returns:
+        StreamingResponse（SSE 流）
     """
-    # 获取或创建对话ID
+    # 获取或创建对话 ID
     conversation_id = request.conversation_id or generate_id()
     if conversation_id not in _conversation_contexts:
         _conversation_contexts[conversation_id] = []
 
-    # 构建上下文
+    # 构建写作上下文和系统提示词
     context = await build_writing_context(story_id, conversation_id)
     system_prompt = build_system_prompt(context)
 
@@ -449,7 +604,7 @@ async def story_chat(story_id: str, request: ChatRequest):
             try:
                 chapter_number = get_next_chapter_number(session, story_id)
 
-                # 解析标题
+                # 从内容中解析标题（以 # 开头的行为标题）
                 title = f"第{chapter_number}章"
                 if full_content.startswith("# "):
                     lines = full_content.split("\n", 1)
@@ -462,7 +617,7 @@ async def story_chat(story_id: str, request: ChatRequest):
                     chapter_number=chapter_number,
                     title=title,
                     content=full_content,
-                    status="draft",
+                    status="draft",  # 草稿状态，等待用户确认
                     word_count=len(full_content)
                 )
                 session.add(chapter)
@@ -500,12 +655,21 @@ async def story_chat(story_id: str, request: ChatRequest):
 
 @router.post("/chat/confirm")
 async def confirm_chapter(story_id: str, request: ConfirmRequest):
-    """确认保存章节
+    """
+    确认保存章节
 
-    处理：
-    1. 提取章节中的新角色、场景、物品
-    2. 根据用户确认创建实体
-    3. 更新章节状态为已保存
+    处理流程：
+    1. 验证章节存在且为草稿状态
+    2. 调用 LLM 从章节内容中提取新实体
+    3. 根据用户确认创建新角色、场景、物品
+    4. 更新章节摘要和状态为「已保存」
+
+    Args:
+        story_id: 故事 ID
+        request: 确认请求体
+
+    Returns:
+        保存结果，包含创建的实体信息
     """
     session = get_session(story_id)
     try:
@@ -524,7 +688,7 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         # 构建上下文用于实体提取
         context = await build_writing_context(story_id)
 
-        # 提取实体
+        # 调用 LLM 提取实体
         extraction_result = await extract_entities(chapter.content, context)
 
         created_entities = {
@@ -580,9 +744,18 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
 
 @router.post("/chat/regenerate")
 async def regenerate_chapter(story_id: str, request: RegenerateRequest):
-    """重新生成章节（流式）
+    """
+    重新生成章节（流式输出）
 
-    使用相同的对话上下文重新生成
+    使用相同的对话上下文重新生成章节内容。
+    会移除上一轮的对话，然后用「重新生成」的指令再次调用 LLM。
+
+    Args:
+        story_id: 故事 ID
+        request: 重新生成请求体
+
+    Returns:
+        StreamingResponse（SSE 流）
     """
     # 验证故事存在
     session = get_session(story_id)
@@ -598,7 +771,6 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     if conversation_id not in _conversation_contexts:
         raise HTTPException(status_code=404, detail="Conversation not found")
 
-    # 获取最后一条用户消息
     history = _conversation_contexts[conversation_id]
     if not history:
         raise HTTPException(status_code=400, detail="No conversation history")
@@ -628,7 +800,7 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
         full_content = ""
 
         try:
-            # 流式生成内容
+            # 流式生成内容（使用重新生成的指令）
             async for chunk in generate_chapter_stream(
                 system_prompt,
                 f"请重新生成上一章的内容，保持相同的情节走向但使用不同的表达方式。原始指令：{last_user_message}",

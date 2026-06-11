@@ -1,4 +1,19 @@
-# 角色管理 API
+"""
+角色管理 API
+
+本模块提供角色的 CRUD 操作和特征值管理功能。
+
+API 端点：
+- POST   /                         创建角色
+- GET    /                         获取角色列表
+- GET    /{character_id}           获取角色详情（含特征值）
+- PUT    /{character_id}           更新角色信息
+- DELETE /{character_id}           删除角色（同时删除关联的特征值）
+- PUT    /{character_id}/features  更新角色特征值
+- GET    /{character_id}/features  获取角色特征值
+- POST   /import                   批量导入角色（JSON 格式）
+"""
+
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
@@ -12,7 +27,21 @@ router = APIRouter()
 
 @router.post("/")
 async def create_character(story_id: str, data: dict):
-    """创建角色"""
+    """
+    创建角色
+
+    Args:
+        story_id: 故事 ID（路径参数）
+        data: 角色数据，包含：
+            - name (str): 角色名称（必填）
+            - type (str): 角色类型，protagonist/npc，默认 npc
+            - description (str): 角色描述
+            - system_prompt (str): 角色专属提示词
+            - status (str): 状态，默认 active
+
+    Returns:
+        创建的角色信息字典
+    """
     session = get_session(story_id)
     try:
         character = Character(
@@ -45,7 +74,15 @@ async def create_character(story_id: str, data: dict):
 
 @router.get("/")
 async def list_characters(story_id: str):
-    """获取角色列表"""
+    """
+    获取角色列表
+
+    Args:
+        story_id: 故事 ID
+
+    Returns:
+        角色信息列表，按创建时间排序
+    """
     session = get_session(story_id)
     try:
         characters = session.query(Character).filter(
@@ -68,7 +105,16 @@ async def list_characters(story_id: str):
 
 @router.get("/{character_id}")
 async def get_character(story_id: str, character_id: str):
-    """获取角色详情（包含特征值）"""
+    """
+    获取角色详情（包含特征值）
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+
+    Returns:
+        角色详细信息，包含 features 字段（特征值列表）
+    """
     session = get_session(story_id)
     try:
         character = session.query(Character).filter(
@@ -79,7 +125,7 @@ async def get_character(story_id: str, character_id: str):
         if not character:
             raise HTTPException(status_code=404, detail="Character not found")
 
-        # 获取角色特征值
+        # 获取角色的特征值
         features = session.query(EntityFeature).filter(
             EntityFeature.entity_type == "character",
             EntityFeature.entity_id == character_id,
@@ -112,7 +158,17 @@ async def get_character(story_id: str, character_id: str):
 
 @router.put("/{character_id}")
 async def update_character(story_id: str, character_id: str, data: dict):
-    """更新角色信息"""
+    """
+    更新角色信息
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+        data: 更新数据（只更新传入的字段）
+
+    Returns:
+        更新后的角色信息
+    """
     session = get_session(story_id)
     try:
         character = session.query(Character).filter(
@@ -123,6 +179,7 @@ async def update_character(story_id: str, character_id: str, data: dict):
         if not character:
             raise HTTPException(status_code=404, detail="Character not found")
 
+        # 只更新传入的字段
         if "name" in data:
             character.name = data["name"]
         if "type" in data:
@@ -156,7 +213,18 @@ async def update_character(story_id: str, character_id: str, data: dict):
 
 @router.delete("/{character_id}")
 async def delete_character(story_id: str, character_id: str):
-    """删除角色"""
+    """
+    删除角色
+
+    同时删除角色关联的所有特征值，避免数据残留。
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+
+    Returns:
+        {"success": true, "message": "Character deleted"}
+    """
     session = get_session(story_id)
     try:
         character = session.query(Character).filter(
@@ -189,7 +257,20 @@ async def delete_character(story_id: str, character_id: str):
 
 @router.put("/{character_id}/features")
 async def update_character_features(story_id: str, character_id: str, data: dict):
-    """更新角色特征值"""
+    """
+    更新角色特征值
+
+    支持批量更新：已有的特征值会更新，不存在的会创建。
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+        data: 特征值数据，格式：
+            {"features": [{"feature_path": "...", "feature_value": ...}]}
+
+    Returns:
+        更新后的特征值列表
+    """
     session = get_session(story_id)
     try:
         # 验证角色存在
@@ -219,8 +300,10 @@ async def update_character_features(story_id: str, character_id: str, data: dict
             ).first()
 
             if existing:
+                # 更新已有特征值
                 existing.feature_value = json.dumps(feature_value, ensure_ascii=False)
             else:
+                # 创建新特征值
                 entity_feature = EntityFeature(
                     id=generate_id(),
                     story_id=story_id,
@@ -259,7 +342,16 @@ async def update_character_features(story_id: str, character_id: str, data: dict
 
 @router.get("/{character_id}/features")
 async def get_character_features(story_id: str, character_id: str):
-    """获取角色特征值"""
+    """
+    获取角色特征值
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+
+    Returns:
+        特征值列表
+    """
     session = get_session(story_id)
     try:
         # 验证角色存在
@@ -293,7 +385,20 @@ async def get_character_features(story_id: str, character_id: str):
 
 @router.post("/import")
 async def import_characters(story_id: str, data: dict):
-    """批量导入角色"""
+    """
+    批量导入角色
+
+    支持 JSON 格式批量导入角色，每个角色可以附带特征值。
+    特征值会校验特征定义是否存在。
+
+    Args:
+        story_id: 故事 ID
+        data: 导入数据，格式：
+            {"characters": [{"name": "...", "type": "...", "features": [...]}]}
+
+    Returns:
+        {"success": bool, "imported": int, "errors": [...]}
+    """
     session = get_session(story_id)
     errors = []
     imported = 0
@@ -335,7 +440,7 @@ async def import_characters(story_id: str, data: dict):
                     if not feature_path:
                         continue
 
-                    # 校验特征是否存在
+                    # 校验特征定义是否存在
                     if feature_path not in valid_feature_paths:
                         errors.append({
                             "index": i,

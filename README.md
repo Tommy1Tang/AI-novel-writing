@@ -1,4 +1,95 @@
-# AI 故事编写引擎 - 使用指南
+# AI 故事编写引擎
+
+一个基于 LLM 的智能故事创作辅助系统，支持 AI 辅助的故事编写、角色管理、场景管理、物品管理等功能。
+
+## 项目架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      前端 (React + TypeScript)                │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐        │
+│  │ 故事列表  │ │ 故事详情  │ │ 编写对话  │ │ 系统设置  │        │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘        │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐        │
+│  │ 角色管理  │ │ 场景管理  │ │ 物品管理  │ │ 伏笔任务  │        │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘        │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ HTTP / SSE
+┌─────────────────────────┴───────────────────────────────────┐
+│                    后端 (FastAPI + Python)                     │
+│  ┌──────────────────────────────────────────────────────┐   │
+│  │                    API 路由层                          │   │
+│  │  /stories  /characters  /locations  /items  /chat    │   │
+│  └──────────────────────────┬───────────────────────────┘   │
+│  ┌──────────────────────────┴───────────────────────────┐   │
+│  │                    业务模块层                          │   │
+│  │  ┌─────────┐ ┌─────────┐ ┌─────────┐ ┌─────────┐    │   │
+│  │  │ 上下文   │ │ LLM     │ │ 向量    │ │ 故事    │    │   │
+│  │  │ 构建器   │ │ 客户端   │ │ 存储    │ │ 服务    │    │   │
+│  │  └─────────┘ └─────────┘ └─────────┘ └─────────┘    │   │
+│  └──────────────────────────┬───────────────────────────┘   │
+│  ┌──────────────────────────┴───────────────────────────┐   │
+│  │                    数据存储层                          │   │
+│  │  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐    │   │
+│  │  │   SQLite     │ │  ChromaDB   │ │  JSON 文件   │    │   │
+│  │  │ (故事数据)   │ │ (向量索引)   │ │ (配置数据)   │    │   │
+│  │  └─────────────┘ └─────────────┘ └─────────────┘    │   │
+│  └──────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────┘
+                          │
+┌─────────────────────────┴───────────────────────────────────┐
+│                    外部服务                                    │
+│  ┌─────────────┐ ┌─────────────┐ ┌─────────────┐            │
+│  │  DeepSeek   │ │   OpenAI    │ │  自定义 LLM  │            │
+│  │    API      │ │    API      │ │    API      │            │
+│  └─────────────┘ └─────────────┘ └─────────────┘            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 上下文分层架构
+
+章节生成时的上下文构建采用分层策略（总预算约 8000 tokens）：
+
+| 层级 | 内容 | Token 预算 | 说明 |
+|------|------|-----------|------|
+| 必读层 | 当前状态 + 最近章节摘要 | ~3000 | 每次必须包含的核心信息 |
+| 检索层 | 向量检索的相关记忆 | ~2000 | 根据编写指令语义检索 |
+| 按需层 | 伏笔 + 任务 + 写作规则 | ~2000 | 按重要性加载 |
+| 作者输入 | 编写指令 + 对话历史 | ~1000 | 用户的实际需求 |
+
+## 核心功能详细说明
+
+### 1. AI 故事编写对话（核心）
+
+通过与 AI 对话来创作故事内容，支持流式生成和自动信息提取。
+
+**工作流程：**
+1. 用户发送编写指令（如「写一个开篇章节，主角是一个山村少年」）
+2. 系统自动构建写作上下文（角色、场景、章节历史、伏笔、任务等）
+3. 调用 LLM 流式生成章节内容（SSE 协议）
+4. 用户确认后，系统自动提取新出现的角色、场景、物品
+5. 提取的信息自动创建到数据库中
+
+### 2. 特征定义系统
+
+采用 EAV（Entity-Attribute-Value）模式，允许用户自定义角色、场景、物品的属性。
+
+**特征类型：**
+- `text` - 文本（如姓名、描述）
+- `number` - 数字（如年龄、生命值）
+- `boolean` - 布尔（如是否已婚）
+- `enum` - 枚举（如性别、境界）
+- `list` - 列表（如持有物品、掌握技能）
+
+### 3. 状态管理系统
+
+各实体支持状态流转：
+
+**伏笔状态：** pending → ready → activated
+
+**任务状态：** locked → ready → active → completed / failed
+
+**事件状态：** pending → active → resolved / abandoned
 
 ## 快速开始
 
@@ -167,6 +258,109 @@ API 地址：https://api.openai.com
 - 创建、编辑、删除事件
 - 事件状态：待处理 → 进行中 → 已解决 / 已放弃
 - 支持触发条件配置
+
+---
+
+## API 使用示例
+
+### 创建故事
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/ \
+  -H "Content-Type: application/json" \
+  -d '{"name": "修仙传", "description": "一个山村少年的修仙之路"}'
+```
+
+### 创建角色
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/characters/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "林远",
+    "type": "protagonist",
+    "description": "一个普通的山村少年，性格坚毅"
+  }'
+```
+
+### 创建场景
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/locations/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "青石村",
+    "description": "林远出生的小村庄",
+    "type": "village"
+  }'
+```
+
+### 故事编写对话（流式）
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "写一个开篇章节，主角是一个山村少年"}'
+```
+
+响应格式（SSE）：
+```
+data: {"type": "content", "content": "# 第一章"}
+data: {"type": "content", "content": " 青石村的黎明"}
+data: {"type": "content", "content": "\n\n清晨的阳光..."}
+data: {"type": "done", "chapter_id": "xxx", "word_count": 1500}
+```
+
+### 确认保存章节
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/chat/confirm \
+  -H "Content-Type: application/json" \
+  -d '{
+    "chapter_id": "xxx",
+    "confirm_characters": true,
+    "confirm_locations": true,
+    "confirm_items": true
+  }'
+```
+
+### 批量导入角色
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/characters/import \
+  -H "Content-Type: application/json" \
+  -d '{
+    "characters": [
+      {"name": "林远", "type": "protagonist", "description": "山村少年"},
+      {"name": "清虚道人", "type": "npc", "description": "青云宗长老"}
+    ]
+  }'
+```
+
+### 创建伏笔
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/foreshadows/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "content": "林远手臂上的神秘胎记",
+    "chapter_created": 1,
+    "related_characters": ["character_id_1"]
+  }'
+```
+
+### 创建任务
+
+```bash
+curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "寻找灵药",
+    "description": "前往青云山寻找救命灵药",
+    "type": "main",
+    "deadline": "第10章"
+  }'
+```
 
 ---
 
@@ -440,3 +634,145 @@ npm run dev
 ### API 文档
 
 访问 http://127.0.0.1:11259/docs 查看完整的 API 文档。
+
+### 配置说明
+
+#### 环境变量配置
+
+在 `backend/.env` 文件中配置：
+
+```env
+# 应用配置
+APP_NAME=AI Story Engine
+APP_VERSION=0.1.0
+DEBUG=true
+
+# 服务配置
+HOST=0.0.0.0
+PORT=11259
+
+# 数据目录
+DATA_DIR=./data
+
+# LLM 配置
+LLM_PROVIDER=deepseek
+LLM_API_KEY=sk-xxx
+LLM_BASE_URL=https://api.deepseek.com
+LLM_MODEL=deepseek-chat
+
+# 嵌入模型配置
+EMBEDDING_MODEL=all-MiniLM-L6-v2
+EMBEDDING_DEVICE=cpu
+
+# ChromaDB 配置
+CHROMA_PERSIST_DIR=./data/chroma
+
+# 章节生成配置
+CHAPTER_TOKEN_BUDGET=8000
+MAX_RECENT_SUMMARIES=3
+MAX_MEMORY_RESULTS=5
+```
+
+#### 用户配置
+
+通过前端设置页面配置，存储在 `backend/data/settings.json`：
+
+```json
+{
+  "provider": "deepseek",
+  "api_key": "sk-xxx",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "system_prompt": "你是一个故事编写助手...",
+  "temperature": 0.7,
+  "max_tokens": 4096,
+  "top_p": 1.0
+}
+```
+
+### 开发指南
+
+#### 添加新的 API 端点
+
+1. 在 `backend/api/` 目录下创建或编辑路由文件
+2. 定义路由和处理函数
+3. 在 `backend/main.py` 中注册路由
+
+```python
+# backend/api/example.py
+from fastapi import APIRouter
+
+router = APIRouter()
+
+@router.get("/")
+async def list_items():
+    return {"items": []}
+```
+
+```python
+# backend/main.py
+from api.example import router as example_router
+
+app.include_router(example_router, prefix="/api/example", tags=["example"])
+```
+
+#### 添加新的数据模型
+
+1. 在 `backend/modules/common/models.py` 中定义模型
+2. 继承 `Base` 类
+3. 重启服务后自动创建表
+
+```python
+from modules.common.database import Base
+
+class NewModel(Base):
+    __tablename__ = "new_table"
+    
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+```
+
+#### 添加新的前端页面
+
+1. 在 `frontend/src/pages/` 目录下创建页面组件
+2. 在 `frontend/src/App.tsx` 中添加路由
+
+```tsx
+// frontend/src/pages/NewPage.tsx
+export default function NewPage() {
+  return <div>New Page</div>;
+}
+```
+
+```tsx
+// frontend/src/App.tsx
+import NewPage from './pages/NewPage';
+
+<Route path="/stories/:storyId/new" element={<NewPage />} />
+```
+
+#### 添加新的状态管理
+
+1. 在 `frontend/src/stores/` 目录下创建 store 文件
+2. 使用 Zustand 创建 store
+
+```typescript
+import { create } from 'zustand';
+
+interface NewStore {
+  data: any[];
+  loading: boolean;
+  fetchData: () => Promise<void>;
+}
+
+export const useNewStore = create<NewStore>((set) => ({
+  data: [],
+  loading: false,
+  fetchData: async () => {
+    set({ loading: true });
+    // fetch data...
+    set({ data: [], loading: false });
+  },
+}));
+```

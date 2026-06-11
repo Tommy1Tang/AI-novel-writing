@@ -1,21 +1,49 @@
+/**
+ * 故事列表页面
+ *
+ * 这是应用的首页，展示所有故事的列表。
+ * 用户可以在此页面创建新故事、进入故事详情、删除故事。
+ *
+ * 功能：
+ * - 展示故事列表（卡片布局）
+ * - 创建新故事（弹窗表单）
+ * - 删除故事（确认弹窗）
+ * - 进入故事详情页
+ * - 进入系统设置页
+ */
+
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Input, Modal, message, Empty, Spin } from 'antd';
 import { PlusOutlined, DeleteOutlined, EnterOutlined, SettingOutlined } from '@ant-design/icons';
 import { useStoryStore } from '../stores/storyStore';
 
+/**
+ * StoryListPage 组件
+ *
+ * 故事列表页面的主组件。
+ */
 export default function StoryListPage() {
   const navigate = useNavigate();
+  // 从 Zustand store 获取状态和方法
   const { stories, loading, fetchStories, createStory, deleteStory } = useStoryStore();
+
+  // 创建弹窗相关状态
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
 
+  // 页面加载时获取故事列表
   useEffect(() => {
     fetchStories();
   }, [fetchStories]);
 
+  /**
+   * 处理创建故事
+   *
+   * 验证表单后调用 API 创建故事，成功后跳转到故事详情页。
+   */
   const handleCreate = async () => {
     if (!newName.trim()) {
       message.warning('请输入故事名称');
@@ -36,6 +64,14 @@ export default function StoryListPage() {
     }
   };
 
+  /**
+   * 处理删除故事
+   *
+   * 弹出确认对话框，确认后删除故事。
+   *
+   * @param id - 故事 ID
+   * @param name - 故事名称（用于确认提示）
+   */
   const handleDelete = async (id: string, name: string) => {
     Modal.confirm({
       title: '确认删除',
@@ -54,6 +90,7 @@ export default function StoryListPage() {
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-4xl mx-auto">
+        {/* 页面标题和操作按钮 */}
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold">AI 故事编写引擎</h1>
           <div className="flex gap-2">
@@ -66,14 +103,17 @@ export default function StoryListPage() {
           </div>
         </div>
 
+        {/* 故事列表 */}
         <Spin spinning={loading}>
           {stories.length === 0 && !loading ? (
+            // 空状态提示
             <Empty description="暂无故事，点击上方按钮创建">
               <Button type="primary" onClick={() => setCreateModalOpen(true)}>
                 创建第一个故事
               </Button>
             </Empty>
           ) : (
+            // 故事卡片列表
             <div className="grid gap-4">
               {stories.map((story) => (
                 <Card
@@ -86,7 +126,7 @@ export default function StoryListPage() {
                       type="link"
                       icon={<EnterOutlined />}
                       onClick={(e) => {
-                        e.stopPropagation();
+                        e.stopPropagation(); // 阻止冒泡，避免触发卡片点击
                         navigate(`/stories/${story.id}`);
                       }}
                     >
@@ -125,6 +165,7 @@ export default function StoryListPage() {
           )}
         </Spin>
 
+        {/* 创建故事弹窗 */}
         <Modal
           title="创建新故事"
           open={createModalOpen}

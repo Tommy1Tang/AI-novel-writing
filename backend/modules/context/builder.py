@@ -1,4 +1,33 @@
-# 上下文构建模块 - 构建章节写作所需的上下文
+"""
+上下文构建模块
+
+本模块负责构建章节写作所需的完整上下文，是连接「数据层」和「LLM 层」的核心桥梁。
+
+上下文分层架构（总预算约 8000 tokens）：
+┌─────────────────────────────────────────────────┐
+│  必读层（~3000 tokens）                          │
+│  ├── 当前状态：主角信息、场景、活跃角色、特征值    │
+│  └── 最近章节摘要：最近 3 章的摘要 + 上章结尾     │
+├─────────────────────────────────────────────────┤
+│  检索层（~2000 tokens）                          │
+│  └── 向量检索的相关记忆和章节片段                  │
+├─────────────────────────────────────────────────┤
+│  按需层（~2000 tokens）                          │
+│  ├── 待收伏笔                                    │
+│  ├── 活跃任务                                    │
+│  └── 写作规则                                    │
+├─────────────────────────────────────────────────┤
+│  作者输入（~1000 tokens）                        │
+│  └── 编写指令 + 对话历史                         │
+└─────────────────────────────────────────────────┘
+
+使用示例：
+    builder = ContextBuilder("story-123")
+    context = builder.build_context("写一个开篇章节")
+    messages = builder.format_for_llm(context)
+    # 将 messages 传给 LLM 生成章节
+"""
+
 import json
 import logging
 from dataclasses import dataclass, field
@@ -28,67 +57,106 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def estimate_tokens(text: str) -> int:
-    """估算 token 数量（中文 1 字 ≈ 2 tokens，英文 1 词 ≈ 1.3 tokens）"""
+    """
+    估算文本的 token 数量
+
+    使用简化的估算规则：
+    - 中文字符：1 字 ≈ 2 tokens
+    - 其他字符（英文、标点等）：4 字符 ≈ 1 token
+
+    注意：这是粗略估算，实际 token 数取决于具体的 tokenizer。
+
+    Args:
+        text: 待估算的文本
+
+    Returns:
+        估算的 token 数量
+    """
     if not text:
         return 0
-    cn_chars = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
+    cn_chars = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")  # 统计中文字符
     other_chars = len(text) - cn_chars
     return cn_chars * 2 + max(1, other_chars // 4)
 
 
 # ---------------------------------------------------------------------------
-# 数据容器
+# 数据容器（使用 dataclass 定义结构化数据）
 # ---------------------------------------------------------------------------
 
 @dataclass
 class CurrentState:
-    """当前状态快照"""
-    story_name: str = ""
-    story_description: str = ""
-    protagonist: Optional[Dict[str, Any]] = None
-    current_location: Optional[Dict[str, Any]] = None
-    active_characters: List[Dict[str, Any]] = field(default_factory=list)
-    features: Dict[str, Any] = field(default_factory=dict)
+    """
+    故事当前状态快照
+
+    包含构建上下文所需的核心状态信息：故事基本信息、主角、当前场景、活跃角色等。
+    """
+    story_name: str = ""                               # 故事名称
+    story_description: str = ""                        # 故事简介
+    protagonist: Optional[Dict[str, Any]] = None       # 主角信息
+    current_location: Optional[Dict[str, Any]] = None  # 当前场景信息
+    active_characters: List[Dict[str, Any]] = field(default_factory=list)  # 活跃角色列表
+    features: Dict[str, Any] = field(default_factory=dict)  # 特征值字典
 
 
 @dataclass
 class RecentChapter:
-    """最近章节摘要"""
-    chapter_number: int = 0
-    title: str = ""
-    summary: str = ""
-    ending_paragraph: str = ""
+    """
+    最近章节摘要
+
+    存储最近几章的摘要信息，用于保持剧情连贯性。
+    最后一章还会包含结尾段落，便于续写。
+    """
+    chapter_number: int = 0    # 章节号
+    title: str = ""            # 章节标题
+    summary: str = ""          # 章节摘要
+    ending_paragraph: str = "" # 结尾段落（仅最后一章）
 
 
 @dataclass
 class RelevantMemory:
-    """检索到的相关记忆"""
-    character_name: str = ""
-    content: str = ""
-    importance: int = 5
-    chapter: Optional[int] = None
+    """
+    检索到的相关记忆
+
+    通过向量检索找到的与当前编写指令相关的记忆片段。
+    """
+    character_name: str = ""   # 角色名称
+    content: str = ""          # 记忆内容
+    importance: int = 5        # 重要性（1-10）
+    chapter: Optional[int] = None  # 产生的章节号
 
 
 @dataclass
 class ForeshadowInfo:
-    """伏笔信息"""
-    content: str = ""
-    status: str = "pending"
-    chapter_created: Optional[int] = None
+    """
+    伏笔信息
+
+    存储待回收的伏笔信息，提醒 LLM 在合适时机回收伏笔。
+    """
+    content: str = ""                  # 伏笔内容
+    status: str = "pending"            # 状态：pending, ready
+    chapter_created: Optional[int] = None  # 埋设章节号
 
 
 @dataclass
 class QuestInfo:
-    """任务信息"""
-    name: str = ""
-    description: str = ""
-    status: str = "active"
-    deadline: Optional[str] = None
+    """
+    任务信息
+
+    存储活跃任务信息，帮助 LLM 在章节中推进任务剧情。
+    """
+    name: str = ""             # 任务名称
+    description: str = ""      # 任务描述
+    status: str = "active"     # 状态：active, ready
+    deadline: Optional[str] = None  # 截止时间
 
 
 @dataclass
 class ContextResult:
-    """上下文构建结果"""
+    """
+    上下文构建结果
+
+    包含构建完成的所有上下文内容和 token 统计信息。
+    """
     # 各部分内容
     current_state: CurrentState = field(default_factory=CurrentState)
     recent_chapters: List[RecentChapter] = field(default_factory=list)
@@ -97,13 +165,13 @@ class ContextResult:
     active_quests: List[QuestInfo] = field(default_factory=list)
     writing_rules: List[str] = field(default_factory=list)
 
-    # Token 统计
-    token_usage: Dict[str, int] = field(default_factory=dict)
-    total_tokens: int = 0
+    # Token 统计（用于监控和调试）
+    token_usage: Dict[str, int] = field(default_factory=dict)  # 各部分的 token 用量
+    total_tokens: int = 0  # 总 token 数
 
-    # 原始输入
-    author_prompt: str = ""
-    conversation_history: Optional[List[Dict[str, str]]] = None
+    # 原始输入（传递给 format_for_llm 使用）
+    author_prompt: str = ""  # 作者编写指令
+    conversation_history: Optional[List[Dict[str, str]]] = None  # 对话历史
 
 
 # ---------------------------------------------------------------------------
@@ -111,27 +179,40 @@ class ContextResult:
 # ---------------------------------------------------------------------------
 
 class ContextBuilder:
-    """构建章节写作所需的上下文
+    """
+    上下文构建器
 
-    上下文分层：
-    - 必读层（~3000 tokens）：当前状态 + 最近章节摘要
-    - 检索层（~2000 tokens）：向量检索的相关记忆
-    - 按需层（~2000 tokens）：伏笔、任务、写作规则
-    - 作者输入（~1000 tokens）：author_prompt + conversation_history
+    负责从数据库加载故事状态、检索相关记忆、加载伏笔任务等，
+    并将这些信息组装成 LLM 可理解的消息格式。
+
+    上下文分层策略：
+    - 必读层（37.5%）：当前状态 + 最近章节摘要
+    - 检索层（25%）：向量检索的相关记忆
+    - 按需层（25%）：伏笔、任务、写作规则
+    - 作者输入（12.5%）：编写指令 + 对话历史
+
+    Args:
+        story_id: 故事 ID
     """
 
     # 各层 token 预算比例
-    BUDGET_RATIO_MUST_READ = 0.375   # 3000 / 8000
-    BUDGET_RATIO_RETRIEVAL = 0.25    # 2000 / 8000
-    BUDGET_RATIO_OPTIONAL = 0.25     # 2000 / 8000
-    BUDGET_RATIO_AUTHOR = 0.125      # 1000 / 8000
+    BUDGET_RATIO_MUST_READ = 0.375   # 必读层 37.5%
+    BUDGET_RATIO_RETRIEVAL = 0.25    # 检索层 25%
+    BUDGET_RATIO_OPTIONAL = 0.25     # 按需层 25%
+    BUDGET_RATIO_AUTHOR = 0.125      # 作者输入 12.5%
 
     def __init__(self, story_id: str):
+        """
+        初始化上下文构建器
+
+        Args:
+            story_id: 故事 ID
+        """
         self.story_id = story_id
         self.session: Session = get_session(story_id)
-        self.token_budget: int = settings.CHAPTER_TOKEN_BUDGET
-        self.max_recent_summaries: int = settings.MAX_RECENT_SUMMARIES
-        self.max_memory_results: int = settings.MAX_MEMORY_RESULTS
+        self.token_budget: int = settings.CHAPTER_TOKEN_BUDGET  # 总 token 预算
+        self.max_recent_summaries: int = settings.MAX_RECENT_SUMMARIES  # 最近章节数
+        self.max_memory_results: int = settings.MAX_MEMORY_RESULTS  # 最大记忆检索数
 
     # ------------------------------------------------------------------
     # 公共 API
@@ -142,7 +223,10 @@ class ContextBuilder:
         author_prompt: str,
         conversation_history: Optional[List[Dict[str, str]]] = None,
     ) -> ContextResult:
-        """构建完整上下文
+        """
+        构建完整的写作上下文
+
+        按照分层策略加载各类信息，每层严格控制 token 用量。
 
         Args:
             author_prompt: 作者输入的编写指令
@@ -156,13 +240,13 @@ class ContextBuilder:
             conversation_history=conversation_history,
         )
 
-        # 计算各层预算
+        # 计算各层 token 预算
         must_read_budget = int(self.token_budget * self.BUDGET_RATIO_MUST_READ)
         retrieval_budget = int(self.token_budget * self.BUDGET_RATIO_RETRIEVAL)
         optional_budget = int(self.token_budget * self.BUDGET_RATIO_OPTIONAL)
 
         try:
-            # 1. 必读：当前状态
+            # 1. 必读层：加载当前状态
             state = self._load_current_state()
             state_tokens = estimate_tokens(json.dumps(
                 state.__dict__, ensure_ascii=False, default=str
@@ -170,7 +254,7 @@ class ContextBuilder:
             result.current_state = state
             result.token_usage["current_state"] = state_tokens
 
-            # 2. 必读：最近章节摘要
+            # 2. 必读层：加载最近章节摘要
             remaining_must_read = must_read_budget - state_tokens
             chapters = self._load_recent_chapters(remaining_must_read)
             chapters_tokens = sum(
@@ -180,13 +264,13 @@ class ContextBuilder:
             result.recent_chapters = chapters
             result.token_usage["recent_chapters"] = chapters_tokens
 
-            # 3. 检索：向量检索相关记忆
+            # 3. 检索层：向量检索相关记忆
             memories = self._search_relevant_memories(author_prompt, retrieval_budget)
             memories_tokens = sum(estimate_tokens(m.content) for m in memories)
             result.relevant_memories = memories
             result.token_usage["relevant_memories"] = memories_tokens
 
-            # 4. 按需：伏笔和任务（各占一半预算）
+            # 4. 按需层：加载伏笔和任务（各占一半预算）
             half_optional = optional_budget // 2
             foreshadows = self._load_foreshadows(half_optional)
             quests = self._load_active_quests(half_optional)
@@ -199,7 +283,7 @@ class ContextBuilder:
                 estimate_tokens(q.name + q.description) for q in quests
             )
 
-            # 5. 按需：写作规则（使用剩余预算）
+            # 5. 按需层：加载写作规则（使用剩余预算）
             used_optional = result.token_usage["foreshadows"] + result.token_usage["active_quests"]
             remaining_optional = optional_budget - used_optional
             rules = self._load_writing_rules(remaining_optional)
@@ -208,14 +292,14 @@ class ContextBuilder:
                 estimate_tokens(r) for r in rules
             )
 
-            # 作者输入 token
+            # 作者输入 token 统计
             author_tokens = estimate_tokens(author_prompt)
             if conversation_history:
                 for msg in conversation_history:
                     author_tokens += estimate_tokens(msg.get("content", ""))
             result.token_usage["author_input"] = author_tokens
 
-            # 总计
+            # 总 token 数
             result.total_tokens = sum(result.token_usage.values())
 
         except Exception as e:
@@ -228,13 +312,20 @@ class ContextBuilder:
         return result
 
     def format_for_llm(self, context: ContextResult) -> List[Dict[str, str]]:
-        """将上下文格式化为 LLM 消息格式
+        """
+        将上下文格式化为 LLM 消息格式
+
+        将 ContextResult 转换为 OpenAI API 的 messages 数组格式。
+        消息结构：
+        1. system 消息：写作规则 + 角色设定
+        2. assistant 消息：上下文摘要（故事状态、场景、章节等）
+        3. user 消息：作者编写指令
 
         Args:
             context: build_context 返回的 ContextResult
 
         Returns:
-            messages 数组，包含 system / context / user 消息
+            messages 数组，可直接传给 LLM client
         """
         messages: List[Dict[str, str]] = []
 
@@ -334,7 +425,11 @@ class ContextBuilder:
     # ------------------------------------------------------------------
 
     def _load_current_state(self) -> CurrentState:
-        """加载故事当前状态（主角、场景、活跃角色、特征值）"""
+        """
+        加载故事当前状态
+
+        从数据库加载：故事基本信息、主角、当前场景、活跃角色、特征值。
+        """
         state = CurrentState()
 
         # 故事基本信息
@@ -362,7 +457,7 @@ class ContextBuilder:
                 "system_prompt": protagonist.system_prompt or "",
             }
 
-            # 主角特征值
+            # 加载主角的特征值
             features = (
                 self.session.query(EntityFeature)
                 .filter(
@@ -394,7 +489,7 @@ class ContextBuilder:
                 "type": location.type or "",
             }
 
-            # 场景特征值
+            # 加载场景的特征值
             loc_features = (
                 self.session.query(EntityFeature)
                 .filter(
@@ -410,7 +505,7 @@ class ContextBuilder:
                 except (json.JSONDecodeError, TypeError):
                     state.features[f.feature_path] = f.feature_value
 
-        # 活跃角色列表
+        # 活跃角色列表（最多 10 个，排除主角）
         active_characters = (
             self.session.query(Character)
             .filter(
@@ -433,7 +528,15 @@ class ContextBuilder:
     # ------------------------------------------------------------------
 
     def _load_recent_chapters(self, token_budget: int) -> List[RecentChapter]:
-        """加载最近 N 章的摘要和上一章结尾段落"""
+        """
+        加载最近 N 章的摘要和上一章结尾段落
+
+        Args:
+            token_budget: token 预算上限
+
+        Returns:
+            最近章节列表（按章节号正序排列）
+        """
         chapters = (
             self.session.query(Chapter)
             .filter(
@@ -452,7 +555,7 @@ class ContextBuilder:
             summary = ch.summary or ""
             ending = ""
 
-            # 提取上一章结尾段落（最后一章取最后一段）
+            # 最后一章提取结尾段落，用于续写衔接
             if ch.content and ch == chapters[0]:
                 ending = self._extract_ending_paragraph(ch.content)
 
@@ -475,16 +578,26 @@ class ContextBuilder:
         return result
 
     def _extract_ending_paragraph(self, content: str, max_chars: int = 500) -> str:
-        """提取结尾段落"""
+        """
+        提取章节结尾段落
+
+        从章节内容中提取最后一个非空段落，截断到指定长度。
+
+        Args:
+            content: 章节内容
+            max_chars: 最大字符数
+
+        Returns:
+            结尾段落文本
+        """
         if not content:
             return ""
         paragraphs = [p.strip() for p in content.split("\n") if p.strip()]
         if not paragraphs:
             return ""
-        # 取最后一个非空段落，截断到 max_chars
         ending = paragraphs[-1]
         if len(ending) > max_chars:
-            ending = ending[-max_chars:]
+            ending = ending[-max_chars:]  # 截取末尾部分
         return ending
 
     # ------------------------------------------------------------------
@@ -494,9 +607,17 @@ class ContextBuilder:
     def _search_relevant_memories(
         self, query: str, token_budget: int
     ) -> List[RelevantMemory]:
-        """根据 author_prompt 检索相关章节内容和角色记忆
+        """
+        检索与编写指令相关的记忆
 
-        优先使用向量检索；若向量模块未初始化则回退到关键词匹配。
+        优先使用向量语义检索；若向量模块未初始化则回退到数据库查询。
+
+        Args:
+            query: 查询文本（编写指令）
+            token_budget: token 预算上限
+
+        Returns:
+            相关记忆列表
         """
         results: List[RelevantMemory] = []
         used_tokens = 0
@@ -561,9 +682,16 @@ class ContextBuilder:
         return results
 
     def _vector_search(self, query: str) -> List[Dict[str, Any]]:
-        """调用向量存储进行语义检索
+        """
+        调用向量存储进行语义检索
 
         向量模块未初始化时返回空列表，由调用方决定回退策略。
+
+        Args:
+            query: 查询文本
+
+        Returns:
+            检索结果列表，每项包含 content, character_name, importance, chapter
         """
         try:
             from modules.vector import get_vector_store  # type: ignore
@@ -595,7 +723,15 @@ class ContextBuilder:
     # ------------------------------------------------------------------
 
     def _load_foreshadows(self, token_budget: int) -> List[ForeshadowInfo]:
-        """加载待收伏笔"""
+        """
+        加载待回收的伏笔
+
+        Args:
+            token_budget: token 预算上限
+
+        Returns:
+            待回收伏笔列表
+        """
         foreshadows = (
             self.session.query(Foreshadow)
             .filter(
@@ -626,7 +762,15 @@ class ContextBuilder:
         return result
 
     def _load_active_quests(self, token_budget: int) -> List[QuestInfo]:
-        """加载活跃任务"""
+        """
+        加载活跃任务
+
+        Args:
+            token_budget: token 预算上限
+
+        Returns:
+            活跃任务列表
+        """
         quests = (
             self.session.query(Quest)
             .filter(
@@ -662,7 +806,15 @@ class ContextBuilder:
     # ------------------------------------------------------------------
 
     def _load_writing_rules(self, token_budget: int) -> List[str]:
-        """加载活跃的写作规则"""
+        """
+        加载活跃的写作规则
+
+        Args:
+            token_budget: token 预算上限
+
+        Returns:
+            写作规则字符串列表
+        """
         rules = (
             self.session.query(WritingRule)
             .filter(

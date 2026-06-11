@@ -1,4 +1,25 @@
-# 任务管理 API
+"""
+任务管理 API
+
+本模块提供任务的 CRUD 操作和状态管理功能。
+
+任务状态流转：
+    locked → ready → active → completed / failed
+    - locked: 锁定，前置条件未满足
+    - ready: 就绪，可以接受
+    - active: 进行中
+    - completed: 已完成
+    - failed: 已失败
+
+API 端点：
+- POST   /                     创建任务
+- GET    /                     获取任务列表（支持按状态筛选）
+- GET    /{quest_id}           获取任务详情
+- PUT    /{quest_id}           更新任务
+- DELETE /{quest_id}           删除任务
+- PUT    /{quest_id}/status    更新任务状态（状态流转）
+"""
+
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
@@ -18,7 +39,17 @@ VALID_STATUS_TRANSITIONS = {
 
 
 def _quest_to_dict(quest: Quest) -> dict:
-    """将 Quest 对象转换为字典"""
+    """
+    将 Quest 对象转换为字典
+
+    JSON 字段会被解析为 Python 对象。
+
+    Args:
+        quest: Quest 数据库对象
+
+    Returns:
+        任务信息字典
+    """
     return {
         "id": quest.id,
         "story_id": quest.story_id,
@@ -38,7 +69,27 @@ def _quest_to_dict(quest: Quest) -> dict:
 
 @router.post("/")
 async def create_quest(story_id: str, data: dict):
-    """创建任务"""
+    """
+    创建任务
+
+    Args:
+        story_id: 故事 ID
+        data: 任务数据，包含：
+            - name (str): 任务名称
+            - description (str): 任务描述
+            - type (str): 任务类型
+            - status (str): 初始状态，默认 locked
+            - prerequisite_quests (list): 前置任务 ID 列表
+            - prerequisite_events (list): 前置事件 ID 列表
+            - start_time (str): 开始时间
+            - deadline (str): 截止时间
+            - related_location_id (str): 关联场景 ID
+            - related_characters (list): 关联角色 ID 列表
+            - rewards (list): 奖励列表
+
+    Returns:
+        创建的任务信息
+    """
     session = get_session(story_id)
     try:
         quest = Quest(
@@ -70,7 +121,16 @@ async def create_quest(story_id: str, data: dict):
 
 @router.get("/")
 async def list_quests(story_id: str, status: Optional[str] = None):
-    """获取任务列表，支持按 status 筛选"""
+    """
+    获取任务列表
+
+    Args:
+        story_id: 故事 ID
+        status: 按状态筛选（可选）
+
+    Returns:
+        任务列表，按创建时间排序
+    """
     session = get_session(story_id)
     try:
         query = session.query(Quest).filter(Quest.story_id == story_id)
@@ -87,7 +147,16 @@ async def list_quests(story_id: str, status: Optional[str] = None):
 
 @router.get("/{quest_id}")
 async def get_quest(story_id: str, quest_id: str):
-    """获取任务详情"""
+    """
+    获取任务详情
+
+    Args:
+        story_id: 故事 ID
+        quest_id: 任务 ID
+
+    Returns:
+        任务详细信息
+    """
     session = get_session(story_id)
     try:
         quest = session.query(Quest).filter(
@@ -105,7 +174,17 @@ async def get_quest(story_id: str, quest_id: str):
 
 @router.put("/{quest_id}")
 async def update_quest(story_id: str, quest_id: str, data: dict):
-    """更新任务"""
+    """
+    更新任务
+
+    Args:
+        story_id: 故事 ID
+        quest_id: 任务 ID
+        data: 更新数据
+
+    Returns:
+        更新后的任务信息
+    """
     session = get_session(story_id)
     try:
         quest = session.query(Quest).filter(
@@ -152,7 +231,16 @@ async def update_quest(story_id: str, quest_id: str, data: dict):
 
 @router.delete("/{quest_id}")
 async def delete_quest(story_id: str, quest_id: str):
-    """删除任务"""
+    """
+    删除任务
+
+    Args:
+        story_id: 故事 ID
+        quest_id: 任务 ID
+
+    Returns:
+        {"success": true, "message": "Quest deleted"}
+    """
     session = get_session(story_id)
     try:
         quest = session.query(Quest).filter(
@@ -178,7 +266,19 @@ async def delete_quest(story_id: str, quest_id: str):
 
 @router.put("/{quest_id}/status")
 async def update_quest_status(story_id: str, quest_id: str, data: dict):
-    """更新任务状态，支持状态流转：locked -> ready -> active -> completed / failed"""
+    """
+    更新任务状态
+
+    按照状态流转规则推进任务状态：locked → ready → active → completed / failed
+
+    Args:
+        story_id: 故事 ID
+        quest_id: 任务 ID
+        data: {"status": "new_status"}
+
+    Returns:
+        更新后的任务信息
+    """
     session = get_session(story_id)
     try:
         quest = session.query(Quest).filter(

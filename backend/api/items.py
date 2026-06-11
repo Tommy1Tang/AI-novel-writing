@@ -1,4 +1,19 @@
-# 物品管理 API
+"""
+物品管理 API
+
+本模块提供物品的 CRUD 操作、特征值管理和持有者管理功能。
+
+API 端点：
+- POST   /                     创建物品
+- GET    /                     获取物品列表
+- GET    /{item_id}            获取物品详情（含特征值和持有者信息）
+- PUT    /{item_id}            更新物品信息
+- DELETE /{item_id}            删除物品（同时删除关联的特征值）
+- PUT    /{item_id}/features   更新物品特征值
+- GET    /{item_id}/features   获取物品特征值
+- PUT    /{item_id}/holder     更新物品持有者
+"""
+
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
@@ -12,7 +27,21 @@ router = APIRouter()
 
 @router.post("/")
 async def create_item(story_id: str, data: dict):
-    """创建物品"""
+    """
+    创建物品
+
+    Args:
+        story_id: 故事 ID
+        data: 物品数据，包含：
+            - name (str): 物品名称（必填）
+            - description (str): 物品描述
+            - type (str): 物品类型（如 weapon, armor, potion）
+            - holder_id (str): 持有者 ID
+            - holder_type (str): 持有者类型（character/location）
+
+    Returns:
+        创建的物品信息
+    """
     if not data.get("name"):
         raise HTTPException(status_code=400, detail="name is required")
 
@@ -53,7 +82,15 @@ async def create_item(story_id: str, data: dict):
 
 @router.get("/")
 async def list_items(story_id: str):
-    """获取物品列表"""
+    """
+    获取物品列表
+
+    Args:
+        story_id: 故事 ID
+
+    Returns:
+        物品信息列表
+    """
     session = get_session(story_id)
     try:
         items = session.query(Item).filter(
@@ -80,7 +117,16 @@ async def list_items(story_id: str):
 
 @router.get("/{item_id}")
 async def get_item(story_id: str, item_id: str):
-    """获取物品详情（包含特征值、持有者信息）"""
+    """
+    获取物品详情（包含特征值和持有者信息）
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+
+    Returns:
+        物品详细信息，包含 features 和 holder 字段
+    """
     session = get_session(story_id)
     try:
         item = session.query(Item).filter(
@@ -136,7 +182,17 @@ async def get_item(story_id: str, item_id: str):
 
 @router.put("/{item_id}")
 async def update_item(story_id: str, item_id: str, data: dict):
-    """更新物品信息"""
+    """
+    更新物品信息
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+        data: 更新数据
+
+    Returns:
+        更新后的物品信息
+    """
     session = get_session(story_id)
     try:
         item = session.query(Item).filter(
@@ -179,7 +235,18 @@ async def update_item(story_id: str, item_id: str, data: dict):
 
 @router.delete("/{item_id}")
 async def delete_item(story_id: str, item_id: str):
-    """删除物品"""
+    """
+    删除物品
+
+    同时删除物品关联的特征值。
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+
+    Returns:
+        {"success": true, "message": "Item deleted"}
+    """
     session = get_session(story_id)
     try:
         item = session.query(Item).filter(
@@ -190,7 +257,7 @@ async def delete_item(story_id: str, item_id: str):
         if not item:
             raise HTTPException(status_code=404, detail="Item not found")
 
-        # 同时删除关联的特征值
+        # 删除关联的特征值
         session.query(EntityFeature).filter(
             EntityFeature.entity_type == "item",
             EntityFeature.entity_id == item_id,
@@ -212,10 +279,21 @@ async def delete_item(story_id: str, item_id: str):
 
 @router.put("/{item_id}/features")
 async def update_item_features(story_id: str, item_id: str, data: dict):
-    """更新物品特征值"""
+    """
+    更新物品特征值
+
+    已有的特征值会更新，不存在的会创建。
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+        data: {"features": [{"feature_path": "...", "feature_value": ...}]}
+
+    Returns:
+        {"success": true, "updated": [...]}
+    """
     session = get_session(story_id)
     try:
-        # 验证物品存在
         item = session.query(Item).filter(
             Item.id == item_id,
             Item.story_id == story_id
@@ -271,10 +349,18 @@ async def update_item_features(story_id: str, item_id: str, data: dict):
 
 @router.get("/{item_id}/features")
 async def get_item_features(story_id: str, item_id: str):
-    """获取物品特征值"""
+    """
+    获取物品特征值
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+
+    Returns:
+        特征值列表
+    """
     session = get_session(story_id)
     try:
-        # 验证物品存在
         item = session.query(Item).filter(
             Item.id == item_id,
             Item.story_id == story_id
@@ -306,7 +392,17 @@ async def get_item_features(story_id: str, item_id: str):
 
 @router.put("/{item_id}/holder")
 async def update_item_holder(story_id: str, item_id: str, data: dict):
-    """更新物品持有者"""
+    """
+    更新物品持有者
+
+    Args:
+        story_id: 故事 ID
+        item_id: 物品 ID
+        data: {"holder_id": "...", "holder_type": "character"|"location"}
+
+    Returns:
+        更新后的持有者信息
+    """
     session = get_session(story_id)
     try:
         item = session.query(Item).filter(

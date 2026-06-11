@@ -1,4 +1,24 @@
-# 事件管理 API
+"""
+事件管理 API
+
+本模块提供事件的 CRUD 操作和状态管理功能。
+
+事件状态流转：
+    pending → active → resolved / abandoned
+    - pending: 待触发
+    - active: 进行中
+    - resolved: 已解决
+    - abandoned: 已放弃
+
+API 端点：
+- GET    /                    获取事件列表（支持按状态筛选）
+- POST   /                    创建事件
+- GET    /{event_id}          获取事件详情
+- PUT    /{event_id}          更新事件
+- DELETE /{event_id}          删除事件
+- PUT    /{event_id}/status   更新事件状态（状态流转）
+"""
+
 from fastapi import APIRouter, HTTPException
 from typing import List, Optional
 import json
@@ -9,16 +29,50 @@ from modules.common.utils import generate_id
 
 router = APIRouter()
 
-# 合法的状态转换
+# 事件状态流转规则
 VALID_STATUS_TRANSITIONS = {
     "pending": ["active"],
     "active": ["resolved", "abandoned"],
 }
 
 
+def _serialize_event(event: Event) -> dict:
+    """
+    序列化 Event 对象为字典
+
+    Args:
+        event: Event 数据库对象
+
+    Returns:
+        事件信息字典
+    """
+    return {
+        "id": event.id,
+        "story_id": event.story_id,
+        "name": event.name,
+        "description": event.description,
+        "type": event.type,
+        "status": event.status,
+        "trigger_time": event.trigger_time,
+        "trigger_location_id": event.trigger_location_id,
+        "trigger_conditions": json.loads(event.trigger_conditions) if event.trigger_conditions else None,
+        "visibility": event.visibility,
+        "related_characters": json.loads(event.related_characters) if event.related_characters else [],
+    }
+
+
 @router.get("/")
 async def list_events(story_id: str, status: Optional[str] = None):
-    """获取事件列表（支持按 status 筛选）"""
+    """
+    获取事件列表
+
+    Args:
+        story_id: 故事 ID
+        status: 按状态筛选（可选）
+
+    Returns:
+        事件列表，按创建时间倒序
+    """
     session = get_session(story_id)
     try:
         query = session.query(Event).filter(Event.story_id == story_id)
@@ -33,7 +87,24 @@ async def list_events(story_id: str, status: Optional[str] = None):
 
 @router.post("/")
 async def create_event(story_id: str, data: dict):
-    """创建事件"""
+    """
+    创建事件
+
+    Args:
+        story_id: 故事 ID
+        data: 事件数据，包含：
+            - name (str): 事件名称
+            - description (str): 事件描述
+            - type (str): 事件类型
+            - trigger_time (str): 触发时间
+            - trigger_location_id (str): 触发场景 ID
+            - trigger_conditions (dict): 触发条件
+            - visibility (str): 可见性（public/restricted）
+            - related_characters (list): 关联角色 ID 列表
+
+    Returns:
+        创建的事件信息
+    """
     session = get_session(story_id)
     try:
         event = Event(
@@ -63,7 +134,16 @@ async def create_event(story_id: str, data: dict):
 
 @router.get("/{event_id}")
 async def get_event(story_id: str, event_id: str):
-    """获取事件详情"""
+    """
+    获取事件详情
+
+    Args:
+        story_id: 故事 ID
+        event_id: 事件 ID
+
+    Returns:
+        事件详细信息
+    """
     session = get_session(story_id)
     try:
         event = session.query(Event).filter(
@@ -81,7 +161,17 @@ async def get_event(story_id: str, event_id: str):
 
 @router.put("/{event_id}")
 async def update_event(story_id: str, event_id: str, data: dict):
-    """更新事件"""
+    """
+    更新事件
+
+    Args:
+        story_id: 故事 ID
+        event_id: 事件 ID
+        data: 更新数据
+
+    Returns:
+        更新后的事件信息
+    """
     session = get_session(story_id)
     try:
         event = session.query(Event).filter(
@@ -124,7 +214,16 @@ async def update_event(story_id: str, event_id: str, data: dict):
 
 @router.delete("/{event_id}")
 async def delete_event(story_id: str, event_id: str):
-    """删除事件"""
+    """
+    删除事件
+
+    Args:
+        story_id: 故事 ID
+        event_id: 事件 ID
+
+    Returns:
+        {"success": true, "message": "Event deleted"}
+    """
     session = get_session(story_id)
     try:
         event = session.query(Event).filter(
@@ -150,7 +249,19 @@ async def delete_event(story_id: str, event_id: str):
 
 @router.put("/{event_id}/status")
 async def update_event_status(story_id: str, event_id: str, data: dict):
-    """更新事件状态（pending → active → resolved / abandoned）"""
+    """
+    更新事件状态
+
+    按照状态流转规则推进：pending → active → resolved / abandoned
+
+    Args:
+        story_id: 故事 ID
+        event_id: 事件 ID
+        data: {"status": "new_status"}
+
+    Returns:
+        更新后的事件信息
+    """
     session = get_session(story_id)
     try:
         event = session.query(Event).filter(
@@ -184,20 +295,3 @@ async def update_event_status(story_id: str, event_id: str, data: dict):
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         session.close()
-
-
-def _serialize_event(event: Event) -> dict:
-    """序列化 Event 对象为字典"""
-    return {
-        "id": event.id,
-        "story_id": event.story_id,
-        "name": event.name,
-        "description": event.description,
-        "type": event.type,
-        "status": event.status,
-        "trigger_time": event.trigger_time,
-        "trigger_location_id": event.trigger_location_id,
-        "trigger_conditions": json.loads(event.trigger_conditions) if event.trigger_conditions else None,
-        "visibility": event.visibility,
-        "related_characters": json.loads(event.related_characters) if event.related_characters else [],
-    }

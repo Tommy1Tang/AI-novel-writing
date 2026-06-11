@@ -1,3 +1,17 @@
+/**
+ * 系统设置页面
+ *
+ * 提供系统配置的管理界面，包括三个标签页：
+ * 1. API 配置：LLM 提供商、API Key、地址、模型
+ * 2. Prompt 配置：系统提示词、章节生成提示词、信息提取提示词
+ * 3. 生成参数：温度、最大 token 数、Top P
+ *
+ * 功能：
+ * - 读取和保存各项配置
+ * - 测试 API 连接
+ * - 切换提供商时自动填充默认配置
+ */
+
 import { useEffect, useState, useCallback } from 'react';
 import { Button, Card, Form, Input, Select, Slider, InputNumber, Tabs, message, Spin, Typography } from 'antd';
 import { SaveOutlined, ApiOutlined, LoadingOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
@@ -6,19 +20,33 @@ import { settingsApi } from '../api';
 const { TextArea } = Input;
 const { Title } = Typography;
 
+/**
+ * LLM 提供商选项列表
+ */
 const PROVIDER_OPTIONS = [
   { label: 'DeepSeek', value: 'deepseek' },
   { label: 'OpenAI', value: 'openai' },
   { label: '自定义', value: 'custom' },
 ];
 
+/**
+ * 各提供商的默认配置
+ *
+ * 切换提供商时自动填充对应的 API 地址和模型名称。
+ */
 const PROVIDER_DEFAULTS: Record<string, { base_url: string; model: string }> = {
   deepseek: { base_url: 'https://api.deepseek.com', model: 'deepseek-chat' },
   openai: { base_url: 'https://api.openai.com/v1', model: 'gpt-4' },
   custom: { base_url: '', model: '' },
 };
 
+/**
+ * SettingsPage 组件
+ *
+ * 系统设置页面的主组件。
+ */
 export default function SettingsPage() {
+  // 加载和保存状态
   const [loading, setLoading] = useState(true);
   const [savingApi, setSavingApi] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
@@ -26,11 +54,14 @@ export default function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'success' | 'fail' | null>(null);
 
+  // 表单实例
   const [apiForm] = Form.useForm();
   const [promptForm] = Form.useForm();
   const [paramsForm] = Form.useForm();
 
-  // Load all settings
+  /**
+   * 页面加载时获取所有设置
+   */
   useEffect(() => {
     const load = async () => {
       try {
@@ -51,7 +82,11 @@ export default function SettingsPage() {
     load();
   }, [apiForm, promptForm, paramsForm]);
 
-  // Provider change → auto-fill base_url and model
+  /**
+   * 提供商变更处理
+   *
+   * 切换提供商时自动填充默认的 API 地址和模型名称。
+   */
   const handleProviderChange = useCallback(
     (provider: string) => {
       const defaults = PROVIDER_DEFAULTS[provider];
@@ -66,7 +101,9 @@ export default function SettingsPage() {
     [apiForm],
   );
 
-  // Save API settings
+  /**
+   * 保存 API 设置
+   */
   const handleSaveApi = async () => {
     try {
       const values = await apiForm.validateFields();
@@ -80,7 +117,9 @@ export default function SettingsPage() {
     }
   };
 
-  // Save prompt settings
+  /**
+   * 保存 Prompt 设置
+   */
   const handleSavePrompt = async () => {
     try {
       const values = await promptForm.validateFields();
@@ -94,7 +133,9 @@ export default function SettingsPage() {
     }
   };
 
-  // Save generation params
+  /**
+   * 保存生成参数
+   */
   const handleSaveParams = async () => {
     try {
       const values = await paramsForm.validateFields();
@@ -108,7 +149,11 @@ export default function SettingsPage() {
     }
   };
 
-  // Test API connection
+  /**
+   * 测试 API 连接
+   *
+   * 先保存当前配置，然后发送测试请求验证连接。
+   */
   const handleTestConnection = async () => {
     try {
       await apiForm.validateFields(['provider', 'api_key', 'base_url', 'model']);
@@ -116,17 +161,18 @@ export default function SettingsPage() {
       message.warning('请先填写完整的 API 配置');
       return;
     }
-    // Save first, then test
+    // 先保存配置
     try {
       setSavingApi(true);
       const values = apiForm.getFieldsValue();
       await settingsApi.updateApiSettings(values);
     } catch {
-      // ignore save errors during test
+      // 忽略保存错误
     } finally {
       setSavingApi(false);
     }
 
+    // 测试连接
     setTesting(true);
     setTestResult(null);
     try {
@@ -147,6 +193,7 @@ export default function SettingsPage() {
     }
   };
 
+  // 加载中状态
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 p-6 flex items-center justify-center">
@@ -155,7 +202,7 @@ export default function SettingsPage() {
     );
   }
 
-  // Tab: API Configuration
+  // Tab: API 配置
   const apiTabContent = (
     <Form
       form={apiForm}
@@ -201,6 +248,7 @@ export default function SettingsPage() {
           {testing ? '测试中...' : '测试连接'}
         </Button>
 
+        {/* 测试结果指示器 */}
         {testResult === 'success' && (
           <span className="text-green-600 flex items-center gap-1">
             <CheckCircleOutlined /> 连接正常
@@ -215,7 +263,7 @@ export default function SettingsPage() {
     </Form>
   );
 
-  // Tab: Prompt Configuration
+  // Tab: Prompt 配置
   const promptTabContent = (
     <Form form={promptForm} layout="vertical" className="max-w-2xl">
       <Form.Item label="系统 Prompt" name="system_prompt">
@@ -255,9 +303,10 @@ export default function SettingsPage() {
     </Form>
   );
 
-  // Tab: Generation Parameters
+  // Tab: 生成参数
   const paramsTabContent = (
     <Form form={paramsForm} layout="vertical" className="max-w-xl">
+      {/* 温度参数 */}
       <Form.Item label="温度 (Temperature)" name="temperature">
         <div className="flex items-center gap-4">
           <Slider
@@ -273,10 +322,12 @@ export default function SettingsPage() {
         </div>
       </Form.Item>
 
+      {/* 最大 Token 数 */}
       <Form.Item label="最大 Token 数" name="max_tokens">
         <InputNumber min={256} max={128000} step={256} className="w-full" placeholder="4096" />
       </Form.Item>
 
+      {/* Top P 参数 */}
       <Form.Item label="Top P" name="top_p">
         <div className="flex items-center gap-4">
           <Slider
@@ -305,6 +356,7 @@ export default function SettingsPage() {
     </Form>
   );
 
+  // 标签页配置
   const tabItems = [
     { key: 'api', label: 'API 配置', children: apiTabContent },
     { key: 'prompt', label: 'Prompt 配置', children: promptTabContent },
@@ -314,11 +366,13 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-4xl mx-auto">
+        {/* 页面标题 */}
         <div className="mb-6">
           <Title level={3} className="!mb-1">系统设置</Title>
           <p className="text-gray-500 text-sm">配置 API 连接、Prompt 模板和生成参数</p>
         </div>
 
+        {/* 设置卡片 */}
         <Card>
           <Tabs
             defaultActiveKey="api"

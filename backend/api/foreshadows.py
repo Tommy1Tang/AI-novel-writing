@@ -1,4 +1,23 @@
-# 伏笔管理 API
+"""
+伏笔管理 API
+
+本模块提供伏笔的 CRUD 操作和状态管理功能。
+
+伏笔状态流转：
+    pending → ready → activated
+    - pending: 已埋设，等待条件成熟
+    - ready: 条件已满足，可以回收
+    - activated: 已回收/揭示
+
+API 端点：
+- GET    /                          获取伏笔列表（支持按状态筛选）
+- GET    /{foreshadow_id}           获取伏笔详情
+- POST   /                          创建伏笔
+- PUT    /{foreshadow_id}           更新伏笔
+- DELETE /{foreshadow_id}           删除伏笔
+- PUT    /{foreshadow_id}/activate  激活伏笔（状态推进）
+"""
+
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 import json
@@ -11,14 +30,22 @@ router = APIRouter()
 
 # 伏笔状态转换规则
 STATUS_TRANSITIONS = {
-    "pending": ["ready"],
-    "ready": ["activated"],
-    "activated": []
+    "pending": ["ready"],      # pending 只能转为 ready
+    "ready": ["activated"],    # ready 只能转为 activated
+    "activated": []            # activated 是终态
 }
 
 
 def _serialize_foreshadow(f: Foreshadow) -> dict:
-    """序列化伏笔对象"""
+    """
+    序列化伏笔对象
+
+    Args:
+        f: Foreshadow 数据库对象
+
+    Returns:
+        伏笔信息字典，JSON 字段会被解析
+    """
     return {
         "id": f.id,
         "story_id": f.story_id,
@@ -38,7 +65,16 @@ def _serialize_foreshadow(f: Foreshadow) -> dict:
 
 @router.get("/")
 async def list_foreshadows(story_id: str, status: Optional[str] = Query(None, description="按状态筛选: pending, ready, activated")):
-    """获取伏笔列表"""
+    """
+    获取伏笔列表
+
+    Args:
+        story_id: 故事 ID
+        status: 按状态筛选（可选）
+
+    Returns:
+        伏笔列表，按创建时间倒序
+    """
     session = get_session(story_id)
     try:
         query = session.query(Foreshadow).filter(Foreshadow.story_id == story_id)
@@ -55,7 +91,16 @@ async def list_foreshadows(story_id: str, status: Optional[str] = Query(None, de
 
 @router.get("/{foreshadow_id}")
 async def get_foreshadow(story_id: str, foreshadow_id: str):
-    """获取伏笔详情"""
+    """
+    获取伏笔详情
+
+    Args:
+        story_id: 故事 ID
+        foreshadow_id: 伏笔 ID
+
+    Returns:
+        伏笔详细信息
+    """
     session = get_session(story_id)
     try:
         foreshadow = session.query(Foreshadow).filter(
@@ -73,7 +118,22 @@ async def get_foreshadow(story_id: str, foreshadow_id: str):
 
 @router.post("/")
 async def create_foreshadow(story_id: str, data: dict):
-    """创建伏笔"""
+    """
+    创建伏笔
+
+    Args:
+        story_id: 故事 ID
+        data: 伏笔数据，必填：
+            - content (str): 伏笔内容描述
+            可选：
+            - chapter_created (int): 埋设章节号
+            - activation_conditions (dict): 激活条件
+            - related_characters (list): 关联角色 ID 列表
+            - related_locations (list): 关联场景 ID 列表
+
+    Returns:
+        创建的伏笔信息
+    """
     if not data.get("content"):
         raise HTTPException(status_code=400, detail="content is required")
 
@@ -105,7 +165,17 @@ async def create_foreshadow(story_id: str, data: dict):
 
 @router.put("/{foreshadow_id}")
 async def update_foreshadow(story_id: str, foreshadow_id: str, data: dict):
-    """更新伏笔"""
+    """
+    更新伏笔
+
+    Args:
+        story_id: 故事 ID
+        foreshadow_id: 伏笔 ID
+        data: 更新数据
+
+    Returns:
+        更新后的伏笔信息
+    """
     session = get_session(story_id)
     try:
         foreshadow = session.query(Foreshadow).filter(
@@ -146,7 +216,16 @@ async def update_foreshadow(story_id: str, foreshadow_id: str, data: dict):
 
 @router.delete("/{foreshadow_id}")
 async def delete_foreshadow(story_id: str, foreshadow_id: str):
-    """删除伏笔"""
+    """
+    删除伏笔
+
+    Args:
+        story_id: 故事 ID
+        foreshadow_id: 伏笔 ID
+
+    Returns:
+        {"success": true, "message": "Foreshadow deleted"}
+    """
     session = get_session(story_id)
     try:
         foreshadow = session.query(Foreshadow).filter(
@@ -172,7 +251,21 @@ async def delete_foreshadow(story_id: str, foreshadow_id: str):
 
 @router.put("/{foreshadow_id}/activate")
 async def activate_foreshadow(story_id: str, foreshadow_id: str, data: dict = {}):
-    """激活伏笔 (pending → ready → activated)"""
+    """
+    激活伏笔（推进状态）
+
+    伏笔状态流转：pending → ready → activated
+    每次调用推进一步，activated 是终态。
+
+    Args:
+        story_id: 故事 ID
+        foreshadow_id: 伏笔 ID
+        data: 可选参数：
+            - activation_chapter (int): 伏笔回收的章节号（activated 时使用）
+
+    Returns:
+        更新后的伏笔信息
+    """
     session = get_session(story_id)
     try:
         foreshadow = session.query(Foreshadow).filter(
@@ -195,6 +288,7 @@ async def activate_foreshadow(story_id: str, foreshadow_id: str, data: dict = {}
         next_status = allowed_next[0]
         foreshadow.status = next_status
 
+        # 如果是最终激活，记录回收章节号
         if next_status == "activated":
             foreshadow.activation_chapter = data.get("activation_chapter")
 
