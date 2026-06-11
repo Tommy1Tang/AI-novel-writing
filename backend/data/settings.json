@@ -1,0 +1,8 @@
+{
+  "provider": "deepseek",
+  "api_key": "test-key",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "system_prompt": "你是一个故事编写助手",
+  "chapter_prompt": "请根据以下要求生成章节内容"
+}

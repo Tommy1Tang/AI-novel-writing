@@ -1,0 +1,688 @@
+# 故事编写对话 API
+import json
+import logging
+import asyncio
+from typing import Optional, AsyncGenerator
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from modules.common.database import get_session
+from modules.common.models import (
+    Chapter, Character, Location, Item,
+    EntityFeature, FeatureDefinition
+)
+from modules.common.utils import generate_id
+from modules.llm import llm_client
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+# 临时存储对话上下文（生产环境应使用 Redis）
+_conversation_contexts = {}
+
+
+# ==================== 请求模型 ====================
+
+class ChatRequest(BaseModel):
+    """故事编写对话请求"""
+    message: str = Field(..., description="编写指令")
+    conversation_id: Optional[str] = Field(None, description="对话ID，用于延续对话")
+
+
+class ConfirmRequest(BaseModel):
+    """确认保存请求"""
+    chapter_id: str = Field(..., description="章节ID")
+    confirm_characters: bool = Field(True, description="确认创建新角色")
+    confirm_locations: bool = Field(True, description="确认创建新场景")
+    confirm_items: bool = Field(True, description="确认创建新物品")
+
+
+class RegenerateRequest(BaseModel):
+    """重新生成请求"""
+    conversation_id: str = Field(..., description="对话ID")
+
+
+# ==================== 上下文构建 ====================
+
+async def build_writing_context(story_id: str, conversation_id: Optional[str] = None) -> dict:
+    """构建写作上下文"""
+    # 其他数据从故事独立 DB 获取
+    session = get_session(story_id)
+    try:
+        # 获取已有章节
+        chapters = session.query(Chapter).filter(
+            Chapter.story_id == story_id
+        ).order_by(Chapter.chapter_number).all()
+
+        # 获取角色列表
+        characters = session.query(Character).filter(
+            Character.story_id == story_id,
+            Character.status == "active"
+        ).all()
+
+        # 获取场景列表
+        locations = session.query(Location).filter(
+            Location.story_id == story_id
+        ).all()
+
+        # 获取物品列表
+        items = session.query(Item).filter(
+            Item.story_id == story_id
+        ).all()
+
+        # 获取特征定义
+        feature_defs = session.query(FeatureDefinition).filter(
+            FeatureDefinition.story_id == story_id
+        ).all()
+
+        # 获取角色特征值
+        character_features = {}
+        for char in characters:
+            features = session.query(EntityFeature).filter(
+                EntityFeature.entity_type == "character",
+                EntityFeature.entity_id == char.id,
+                EntityFeature.story_id == story_id
+            ).all()
+            character_features[char.id] = [
+                {
+                    "feature_path": f.feature_path,
+                    "feature_value": json.loads(f.feature_value) if f.feature_value else None
+                }
+                for f in features
+            ]
+
+        # 构建章节摘要
+        chapter_summaries = []
+        for ch in chapters[-5:]:  # 最近5章
+            chapter_summaries.append({
+                "chapter_number": ch.chapter_number,
+                "title": ch.title,
+                "summary": ch.summary or ch.content[:200] if ch.content else ""
+            })
+
+        return {
+            "story_id": story_id,
+            "chapters": chapter_summaries,
+            "characters": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "type": c.type,
+                    "description": c.description,
+                    "features": character_features.get(c.id, [])
+                }
+                for c in characters
+            ],
+            "locations": [
+                {
+                    "id": l.id,
+                    "name": l.name,
+                    "description": l.description,
+                    "type": l.type
+                }
+                for l in locations
+            ],
+            "items": [
+                {
+                    "id": i.id,
+                    "name": i.name,
+                    "description": i.description,
+                    "type": i.type
+                }
+                for i in items
+            ],
+            "feature_definitions": [
+                {
+                    "id": fd.id,
+                    "name": fd.name,
+                    "applies_to": json.loads(fd.applies_to) if fd.applies_to else []
+                }
+                for fd in feature_defs
+            ],
+            "conversation_history": _conversation_contexts.get(conversation_id, [])
+        }
+    finally:
+        session.close()
+
+
+def build_system_prompt(context: dict) -> str:
+    """构建系统提示词"""
+    story_id = context["story_id"]
+    characters = context["characters"]
+    locations = context["locations"]
+    items = context["items"]
+    chapters = context["chapters"]
+
+    # 角色信息
+    char_info = ""
+    if characters:
+        char_info = "\n".join([
+            f"- {c['name']} ({c['type']}): {c['description'] or '无描述'}"
+            for c in characters
+        ])
+
+    # 场景信息
+    loc_info = ""
+    if locations:
+        loc_info = "\n".join([
+            f"- {l['name']}: {l['description'] or '无描述'}"
+            for l in locations
+        ])
+
+    # 物品信息
+    item_info = ""
+    if items:
+        item_info = "\n".join([
+            f"- {i['name']}: {i['description'] or '无描述'}"
+            for i in items
+        ])
+
+    # 章节历史
+    chapter_info = ""
+    if chapters:
+        chapter_info = "\n".join([
+            f"第{c['chapter_number']}章 {c['title']}: {c['summary']}"
+            for c in chapters
+        ])
+
+    return f"""你是一位专业的故事写作助手。
+
+## 当前故事状态
+
+### 已有角色
+{char_info or '暂无角色'}
+
+### 已有场景
+{loc_info or '暂无场景'}
+
+### 已有物品
+{item_info or '暂无物品'}
+
+### 章节历史
+{chapter_info or '暂无章节'}
+
+## 写作要求
+1. 根据用户的指令生成故事内容
+2. 保持与已有角色、场景、物品的一致性
+3. 如果引入新角色、场景或物品，请在内容中明确描述
+4. 生成的内容应该是完整的章节，包含标题
+5. 使用生动的描写和对话
+6. 控制章节长度在 1000-3000 字
+
+## 输出格式
+请按以下格式输出：
+
+# 章节标题
+
+（正文内容）
+
+---
+章节摘要：（简要总结本章发生的事情）
+"""
+
+
+# ==================== LLM 调用 ====================
+
+async def generate_chapter_stream(
+    system_prompt: str,
+    user_message: str,
+    conversation_history: list
+) -> AsyncGenerator[dict, None]:
+    """流式生成章节内容"""
+    messages = [{"role": "system", "content": system_prompt}]
+
+    # 添加对话历史
+    for msg in conversation_history:
+        messages.append(msg)
+
+    messages.append({"role": "user", "content": user_message})
+
+    try:
+        async for chunk in llm_client.chat_stream(messages=messages):
+            if chunk["type"] == "content":
+                yield {"type": "content", "content": chunk["content"]}
+            elif chunk["type"] == "done":
+                yield {"type": "done"}
+    except Exception as e:
+        logger.error(f"LLM call failed: {e}")
+        yield {"type": "error", "message": str(e)}
+
+
+async def extract_entities(content: str, context: dict) -> dict:
+    """从章节内容中提取实体信息"""
+    characters = context["characters"]
+    locations = context["locations"]
+    items = context["items"]
+
+    existing_chars = [c["name"] for c in characters]
+    existing_locs = [l["name"] for l in locations]
+    existing_items = [i["name"] for i in items]
+
+    prompt = f"""请分析以下故事章节内容，提取其中出现的新角色、新场景、新物品，以及已有角色的特征变化。
+
+## 已有角色
+{', '.join(existing_chars) if existing_chars else '无'}
+
+## 已有场景
+{', '.join(existing_locs) if existing_locs else '无'}
+
+## 已有物品
+{', '.join(existing_items) if existing_items else '无'}
+
+## 章节内容
+{content}
+
+## 输出要求
+请以 JSON 格式输出，包含以下字段：
+{{
+    "new_characters": [
+        {{
+            "name": "角色名",
+            "type": "protagonist 或 npc",
+            "description": "角色描述"
+        }}
+    ],
+    "new_locations": [
+        {{
+            "name": "场景名",
+            "description": "场景描述",
+            "type": "场景类型（如 city, dungeon, forest 等）"
+        }}
+    ],
+    "new_items": [
+        {{
+            "name": "物品名",
+            "description": "物品描述",
+            "type": "物品类型（如 weapon, armor, potion 等）"
+        }}
+    ],
+    "character_changes": [
+        {{
+            "name": "角色名",
+            "changes": "特征变化描述"
+        }}
+    ],
+    "chapter_summary": "章节摘要（50-100字）"
+}}
+
+请只输出 JSON，不要有其他内容。"""
+
+    try:
+        response = await llm_client.chat(
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=2000
+        )
+
+        content = response.get("content", "")
+        # 尝试解析 JSON
+        # 处理可能的 markdown 代码块
+        if "```json" in content:
+            content = content.split("```json")[1].split("```")[0]
+        elif "```" in content:
+            content = content.split("```")[1].split("```")[0]
+
+        return json.loads(content.strip())
+    except Exception as e:
+        logger.error(f"Entity extraction failed: {e}")
+        return {
+            "new_characters": [],
+            "new_locations": [],
+            "new_items": [],
+            "character_changes": [],
+            "chapter_summary": ""
+        }
+
+
+# ==================== 实体创建 ====================
+
+def create_characters(session, story_id: str, characters_data: list) -> list:
+    """创建新角色"""
+    created = []
+    for char_data in characters_data:
+        character = Character(
+            id=generate_id(),
+            story_id=story_id,
+            name=char_data.get("name"),
+            type=char_data.get("type", "npc"),
+            description=char_data.get("description"),
+            status="active"
+        )
+        session.add(character)
+        created.append({
+            "id": character.id,
+            "name": character.name,
+            "type": character.type
+        })
+    return created
+
+
+def create_locations(session, story_id: str, locations_data: list) -> list:
+    """创建新场景"""
+    created = []
+    for loc_data in locations_data:
+        location = Location(
+            id=generate_id(),
+            story_id=story_id,
+            name=loc_data.get("name"),
+            description=loc_data.get("description"),
+            type=loc_data.get("type")
+        )
+        session.add(location)
+        created.append({
+            "id": location.id,
+            "name": location.name
+        })
+    return created
+
+
+def create_items(session, story_id: str, items_data: list) -> list:
+    """创建新物品"""
+    created = []
+    for item_data in items_data:
+        item = Item(
+            id=generate_id(),
+            story_id=story_id,
+            name=item_data.get("name"),
+            description=item_data.get("description"),
+            type=item_data.get("type")
+        )
+        session.add(item)
+        created.append({
+            "id": item.id,
+            "name": item.name
+        })
+    return created
+
+
+def get_next_chapter_number(session, story_id: str) -> int:
+    """获取下一个章节号"""
+    last_chapter = session.query(Chapter).filter(
+        Chapter.story_id == story_id
+    ).order_by(Chapter.chapter_number.desc()).first()
+
+    return (last_chapter.chapter_number + 1) if last_chapter else 1
+
+
+# ==================== API 端点 ====================
+
+@router.post("/chat")
+async def story_chat(story_id: str, request: ChatRequest):
+    """故事编写对话（流式）
+
+    流式输出格式：
+    - data: {"type": "content", "content": "..."}  -- 章节内容
+    - data: {"type": "done", "chapter_id": "...", "word_count": N}  -- 完成
+    - data: {"type": "error", "message": "..."}  -- 错误
+    """
+    # 获取或创建对话ID
+    conversation_id = request.conversation_id or generate_id()
+    if conversation_id not in _conversation_contexts:
+        _conversation_contexts[conversation_id] = []
+
+    # 构建上下文
+    context = await build_writing_context(story_id, conversation_id)
+    system_prompt = build_system_prompt(context)
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        """SSE 事件生成器"""
+        full_content = ""
+
+        try:
+            # 流式生成内容
+            async for chunk in generate_chapter_stream(
+                system_prompt,
+                request.message,
+                _conversation_contexts[conversation_id]
+            ):
+                if chunk["type"] == "content":
+                    full_content += chunk["content"]
+                    yield f"data: {json.dumps({'type': 'content', 'content': chunk['content']})}\n\n"
+                elif chunk["type"] == "error":
+                    yield f"data: {json.dumps({'type': 'error', 'message': chunk['message']})}\n\n"
+                    return
+
+            # 保存章节（草稿状态）
+            session = get_session(story_id)
+            try:
+                chapter_number = get_next_chapter_number(session, story_id)
+
+                # 解析标题
+                title = f"第{chapter_number}章"
+                if full_content.startswith("# "):
+                    lines = full_content.split("\n", 1)
+                    title = lines[0].replace("# ", "").strip()
+                    full_content = lines[1].strip() if len(lines) > 1 else ""
+
+                chapter = Chapter(
+                    id=generate_id(),
+                    story_id=story_id,
+                    chapter_number=chapter_number,
+                    title=title,
+                    content=full_content,
+                    status="draft",
+                    word_count=len(full_content)
+                )
+                session.add(chapter)
+                session.commit()
+
+                # 更新对话历史
+                _conversation_contexts[conversation_id].append({
+                    "role": "user",
+                    "content": request.message
+                })
+                _conversation_contexts[conversation_id].append({
+                    "role": "assistant",
+                    "content": full_content
+                })
+
+                # 发送完成事件
+                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count})}\n\n"
+            finally:
+                session.close()
+
+        except Exception as e:
+            logger.error(f"Chat generation failed: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
+
+
+@router.post("/chat/confirm")
+async def confirm_chapter(story_id: str, request: ConfirmRequest):
+    """确认保存章节
+
+    处理：
+    1. 提取章节中的新角色、场景、物品
+    2. 根据用户确认创建实体
+    3. 更新章节状态为已保存
+    """
+    session = get_session(story_id)
+    try:
+        # 获取章节
+        chapter = session.query(Chapter).filter(
+            Chapter.id == request.chapter_id,
+            Chapter.story_id == story_id
+        ).first()
+
+        if not chapter:
+            raise HTTPException(status_code=404, detail="Chapter not found")
+
+        if chapter.status != "draft":
+            raise HTTPException(status_code=400, detail="Chapter is not in draft status")
+
+        # 构建上下文用于实体提取
+        context = await build_writing_context(story_id)
+
+        # 提取实体
+        extraction_result = await extract_entities(chapter.content, context)
+
+        created_entities = {
+            "characters": [],
+            "locations": [],
+            "items": []
+        }
+
+        # 根据用户确认创建实体
+        if request.confirm_characters and extraction_result.get("new_characters"):
+            created_entities["characters"] = create_characters(
+                session, story_id, extraction_result["new_characters"]
+            )
+
+        if request.confirm_locations and extraction_result.get("new_locations"):
+            created_entities["locations"] = create_locations(
+                session, story_id, extraction_result["new_locations"]
+            )
+
+        if request.confirm_items and extraction_result.get("new_items"):
+            created_entities["items"] = create_items(
+                session, story_id, extraction_result["new_items"]
+            )
+
+        # 更新章节摘要
+        if extraction_result.get("chapter_summary"):
+            chapter.summary = extraction_result["chapter_summary"]
+
+        # 更新章节状态
+        chapter.status = "saved"
+        session.commit()
+
+        return {
+            "success": True,
+            "chapter_id": chapter.id,
+            "chapter_number": chapter.chapter_number,
+            "title": chapter.title,
+            "word_count": chapter.word_count,
+            "created_entities": created_entities,
+            "character_changes": extraction_result.get("character_changes", []),
+            "chapter_summary": chapter.summary
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Chapter confirm failed: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        session.close()
+
+
+@router.post("/chat/regenerate")
+async def regenerate_chapter(story_id: str, request: RegenerateRequest):
+    """重新生成章节（流式）
+
+    使用相同的对话上下文重新生成
+    """
+    # 验证故事存在
+    session = get_session(story_id)
+    try:
+        story = session.query(Story).filter(Story.id == story_id).first()
+        if not story:
+            raise HTTPException(status_code=404, detail="Story not found")
+    finally:
+        session.close()
+
+    # 获取对话历史
+    conversation_id = request.conversation_id
+    if conversation_id not in _conversation_contexts:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    # 获取最后一条用户消息
+    history = _conversation_contexts[conversation_id]
+    if not history:
+        raise HTTPException(status_code=400, detail="No conversation history")
+
+    # 找到最后一条用户消息
+    last_user_message = None
+    for msg in reversed(history):
+        if msg["role"] == "user":
+            last_user_message = msg["content"]
+            break
+
+    if not last_user_message:
+        raise HTTPException(status_code=400, detail="No user message found")
+
+    # 移除最后的对话轮次（用户消息 + 助手回复）
+    while history and history[-1]["role"] == "assistant":
+        history.pop()
+    if history and history[-1]["role"] == "user":
+        history.pop()
+
+    # 构建上下文
+    context = await build_writing_context(story_id, conversation_id)
+    system_prompt = build_system_prompt(context)
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        """SSE 事件生成器"""
+        full_content = ""
+
+        try:
+            # 流式生成内容
+            async for chunk in generate_chapter_stream(
+                system_prompt,
+                f"请重新生成上一章的内容，保持相同的情节走向但使用不同的表达方式。原始指令：{last_user_message}",
+                history
+            ):
+                if chunk["type"] == "content":
+                    full_content += chunk["content"]
+                    yield f"data: {json.dumps({'type': 'content', 'content': chunk['content']})}\n\n"
+                elif chunk["type"] == "error":
+                    yield f"data: {json.dumps({'type': 'error', 'message': chunk['message']})}\n\n"
+                    return
+
+            # 保存新章节（草稿状态）
+            session = get_session(story_id)
+            try:
+                chapter_number = get_next_chapter_number(session, story_id)
+
+                # 解析标题
+                title = f"第{chapter_number}章"
+                if full_content.startswith("# "):
+                    lines = full_content.split("\n", 1)
+                    title = lines[0].replace("# ", "").strip()
+                    full_content = lines[1].strip() if len(lines) > 1 else ""
+
+                chapter = Chapter(
+                    id=generate_id(),
+                    story_id=story_id,
+                    chapter_number=chapter_number,
+                    title=title,
+                    content=full_content,
+                    status="draft",
+                    word_count=len(full_content)
+                )
+                session.add(chapter)
+                session.commit()
+
+                # 更新对话历史
+                history.append({"role": "user", "content": last_user_message})
+                history.append({"role": "assistant", "content": full_content})
+
+                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count})}\n\n"
+            finally:
+                session.close()
+
+        except Exception as e:
+            logger.error(f"Regeneration failed: {e}")
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
