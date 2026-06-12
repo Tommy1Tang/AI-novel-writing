@@ -105,4 +105,17 @@
 
 ---
 
+### Bug #008
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 进入角色详情页时报错 `Cannot read properties of undefined (reading 'filter')` |
+| **错误原因** | CharacterDetailPage.tsx 从 useStoryStore() 解构了 `characters` 和 `fetchCharacters`，但 storyStore 中没有这两个属性，应从 characterStore 获取 |
+| **修复方案** | 修改 CharacterDetailPage.tsx，从 useCharacterStore() 获取 `characters` 和 `fetchCharacters` |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `frontend/src/pages/CharacterDetailPage.tsx` |
+
+---
+
 （后续 bug 记录请在此处追加）
