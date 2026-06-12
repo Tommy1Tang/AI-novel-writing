@@ -33,7 +33,8 @@ export const useEventStore = create<EventStore>((set, get) => ({
     set({ loading: true });
     try {
       const data = await eventApi.list(storyId, status);
-      set({ events: data.items, loading: false });
+      // 后端返回原始数组，直接赋值
+      set({ events: Array.isArray(data) ? data : data.items, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

@@ -31,7 +31,8 @@ export const useQuestStore = create<QuestStore>((set) => ({
     set({ loading: true });
     try {
       const data = await questApi.list(storyId, status);
-      set({ quests: data.items, loading: false });
+      // 后端返回原始数组，直接赋值
+      set({ quests: Array.isArray(data) ? data : data.items, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

@@ -75,7 +75,8 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
     set({ loading: true });
     try {
       const data = await characterApi.list(storyId);
-      set({ characters: data.items, loading: false });
+      // 后端返回原始数组，直接赋值
+      set({ characters: Array.isArray(data) ? data : data.items, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

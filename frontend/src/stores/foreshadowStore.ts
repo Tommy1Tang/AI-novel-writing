@@ -60,7 +60,12 @@ export const useForeshadowStore = create<ForeshadowStore>((set) => ({
     set({ loading: true });
     try {
       const data = await foreshadowApi.list(storyId, status);
-      set({ foreshadows: data.items, total: data.total, loading: false });
+      // 后端返回原始数组，直接赋值
+      if (Array.isArray(data)) {
+        set({ foreshadows: data, total: data.length, loading: false });
+      } else {
+        set({ foreshadows: data.items, total: data.total, loading: false });
+      }
     } catch (error) {
       set({ loading: false });
       throw error;
