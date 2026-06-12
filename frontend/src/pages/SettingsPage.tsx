@@ -13,8 +13,9 @@
  */
 
 import { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button, Card, Form, Input, Select, Slider, InputNumber, Tabs, message, Spin, Typography } from 'antd';
-import { SaveOutlined, ApiOutlined, LoadingOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
+import { SaveOutlined, ApiOutlined, LoadingOutlined, CheckCircleOutlined, CloseCircleOutlined, ArrowLeftOutlined } from '@ant-design/icons';
 import { settingsApi } from '../api';
 
 const { TextArea } = Input;
@@ -46,6 +47,8 @@ const PROVIDER_DEFAULTS: Record<string, { base_url: string; model: string }> = {
  * 系统设置页面的主组件。
  */
 export default function SettingsPage() {
+  const navigate = useNavigate();
+
   // 加载和保存状态
   const [loading, setLoading] = useState(true);
   const [savingApi, setSavingApi] = useState(false);
@@ -367,9 +370,17 @@ export default function SettingsPage() {
     <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-4xl mx-auto">
         {/* 页面标题 */}
-        <div className="mb-6">
-          <Title level={3} className="!mb-1">系统设置</Title>
-          <p className="text-gray-500 text-sm">配置 API 连接、Prompt 模板和生成参数</p>
+        <div className="mb-6 flex items-center gap-4">
+          <Button
+            icon={<ArrowLeftOutlined />}
+            onClick={() => navigate('/')}
+          >
+            返回
+          </Button>
+          <div>
+            <Title level={3} className="!mb-1">系统设置</Title>
+            <p className="text-gray-500 text-sm">配置 API 连接、Prompt 模板和生成参数</p>
+          </div>
         </div>
 
         {/* 设置卡片 */}
