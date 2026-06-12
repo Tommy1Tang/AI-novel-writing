@@ -16,6 +16,7 @@ import {
   type FeatureUpdateItem,
   type CharacterRelationship,
   type CharacterMemory,
+  type FeatureDefinition,
 } from '../api/characterApi';
 import { storyApi } from '../api';
 
@@ -36,6 +37,10 @@ interface CharacterStore {
   // ── 记忆管理 ──
   memories: CharacterMemory[];
   memoriesLoading: boolean;
+
+  // ── 特征定义 ──
+  featureDefinitions: FeatureDefinition[];
+  featureDefinitionsLoading: boolean;
 
   // ── 故事名称（用于页面抬头） ──
   storyName: string;
@@ -74,6 +79,9 @@ interface CharacterStore {
   deleteMemory: (storyId: string, characterId: string, memoryId: string) => Promise<void>;
   updateMemoryStatus: (storyId: string, characterId: string, memoryId: string, status: string) => Promise<void>;
 
+  // ── 特征定义 Actions ──
+  fetchFeatureDefinitions: (storyId: string) => Promise<void>;
+
   clearCurrent: () => void;
 }
 
@@ -87,6 +95,8 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
   relationshipsLoading: false,
   memories: [],
   memoriesLoading: false,
+  featureDefinitions: [],
+  featureDefinitionsLoading: false,
   storyName: '',
 
   fetchStoryName: async (storyId: string) => {
@@ -233,7 +243,20 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
     }));
   },
 
+  // ── 特征定义管理 ──
+
+  fetchFeatureDefinitions: async (storyId: string) => {
+    set({ featureDefinitionsLoading: true });
+    try {
+      const data = await characterApi.listFeatureDefinitions(storyId);
+      set({ featureDefinitions: data, featureDefinitionsLoading: false });
+    } catch (error) {
+      set({ featureDefinitionsLoading: false });
+      throw error;
+    }
+  },
+
   clearCurrent: () => {
-    set({ currentCharacter: null, features: [], relationships: [], memories: [] });
+    set({ currentCharacter: null, features: [], relationships: [], memories: [], featureDefinitions: [] });
   },
 }));

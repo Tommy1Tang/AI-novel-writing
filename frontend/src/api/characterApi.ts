@@ -67,6 +67,19 @@ export interface CharacterMemory {
   updated_at: string;              // 更新时间
 }
 
+/** 特征定义数据接口 */
+export interface FeatureDefinition {
+  id: string;                      // 特征定义唯一标识
+  name: string;                    // 特征名称
+  definition_type: string;         // 类型：group=分组, feature=特征
+  parent_id: string | null;        // 父级 ID（用于分组）
+  description: string | null;      // 描述
+  applies_to: string[];            // 适用实体类型
+  data_type: string | null;        // 数据类型：text, number, boolean, enum, list
+  config: any;                     // 额外配置
+  sort_order: number;              // 排序序号
+}
+
 // ─── API 端点路径构建函数 ──────────────────────────────────
 
 /** 构建角色基础端点路径 */
@@ -84,6 +97,9 @@ const RELATIONSHIPS = (storyId: string) => `/stories/${storyId}/relationships`;
 /** 构建角色记忆管理端点路径 */
 const MEMORIES = (storyId: string, characterId: string) =>
   `/stories/${storyId}/characters/${characterId}/memories`;
+
+/** 构建特征定义端点路径 */
+const FEATURE_DEFINITIONS = (storyId: string) => `/stories/${storyId}/features`;
 
 // ─── API 封装 ───────────────────────────────────────────────
 
@@ -241,4 +257,13 @@ export const characterApi = {
    */
   updateMemoryStatus: (storyId: string, characterId: string, memoryId: string, status: string) =>
     api.put<CharacterMemory>(`${MEMORIES(storyId, characterId)}/${memoryId}/status`, { status }).then((r) => r.data),
+
+  // ─── 特征定义管理 ─────────────────────────────────────────
+
+  /**
+   * 获取故事的特征定义列表
+   * @param storyId 故事 ID
+   */
+  listFeatureDefinitions: (storyId: string) =>
+    api.get<FeatureDefinition[]>(FEATURE_DEFINITIONS(storyId)).then((r) => r.data),
 };

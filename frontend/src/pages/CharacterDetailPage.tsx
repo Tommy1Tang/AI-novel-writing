@@ -83,6 +83,8 @@ export default function CharacterDetailPage() {
     deleteMemory,
     updateMemoryStatus,
     fetchCharacters,
+    featureDefinitions,
+    fetchFeatureDefinitions,
     clearCurrent,
   } = useCharacterStore();
   const { currentStory, fetchStory } = useStoryStore();
@@ -116,7 +118,7 @@ export default function CharacterDetailPage() {
 
   // ── 添加特征状态 ──
   const [showAddFeature, setShowAddFeature] = useState(false);
-  const [newFeatureKey, setNewFeatureKey] = useState('');
+  const [selectedFeatureId, setSelectedFeatureId] = useState('');
   const [newFeatureValue, setNewFeatureValue] = useState('');
 
   useEffect(() => {
@@ -127,9 +129,10 @@ export default function CharacterDetailPage() {
       fetchRelationships(storyId, characterId);
       fetchMemories(storyId, characterId);
       fetchCharacters(storyId);
+      fetchFeatureDefinitions(storyId);
     }
     return () => clearCurrent();
-  }, [storyId, characterId, fetchStory, fetchCurrentCharacter, fetchFeatures, fetchRelationships, fetchMemories, fetchCharacters, clearCurrent]);
+  }, [storyId, characterId, fetchStory, fetchCurrentCharacter, fetchFeatures, fetchRelationships, fetchMemories, fetchCharacters, fetchFeatureDefinitions, clearCurrent]);
 
   // ── 特征按组分组 ──
   const groupedFeatures: Record<string, CharacterFeature[]> = {};
@@ -297,17 +300,17 @@ export default function CharacterDetailPage() {
   // ── 添加特征 ──
   const handleAddFeature = async () => {
     if (!storyId || !characterId) return;
-    if (!newFeatureKey.trim()) {
-      message.warning('请输入特征键名');
+    if (!selectedFeatureId) {
+      message.warning('请选择特征');
       return;
     }
     try {
       await updateFeatures(storyId, characterId, [
-        { feature_key: newFeatureKey.trim(), value: newFeatureValue.trim() || null },
+        { feature_key: selectedFeatureId, value: newFeatureValue.trim() || null },
       ]);
       message.success('特征添加成功');
       setShowAddFeature(false);
-      setNewFeatureKey('');
+      setSelectedFeatureId('');
       setNewFeatureValue('');
       // 刷新特征列表
       fetchFeatures(storyId, characterId);
@@ -414,7 +417,7 @@ export default function CharacterDetailPage() {
         onOk={handleAddFeature}
         onCancel={() => {
           setShowAddFeature(false);
-          setNewFeatureKey('');
+          setSelectedFeatureId('');
           setNewFeatureValue('');
         }}
         okText="添加"
@@ -422,15 +425,26 @@ export default function CharacterDetailPage() {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1">特征键名</label>
-            <Input
-              placeholder="请输入特征键名，如：feature_name, feature_age"
-              value={newFeatureKey}
-              onChange={(e) => setNewFeatureKey(e.target.value)}
+            <label className="block text-sm font-medium mb-1">选择特征</label>
+            <Select
+              placeholder="请选择要添加的特征"
+              value={selectedFeatureId || undefined}
+              onChange={(value) => setSelectedFeatureId(value)}
+              className="w-full"
+              showSearch
+              filterOption={(input, option) =>
+                (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+              }
+              options={featureDefinitions
+                .filter((fd) => fd.definition_type === 'feature')
+                .map((fd) => {
+                  const group = featureDefinitions.find((g) => g.id === fd.parent_id);
+                  return {
+                    value: fd.id,
+                    label: group ? `${group.name} - ${fd.name}` : fd.name,
+                  };
+                })}
             />
-            <p className="text-xs text-gray-400 mt-1">
-              键名用于系统识别，建议使用英文和下划线
-            </p>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">特征值</label>
