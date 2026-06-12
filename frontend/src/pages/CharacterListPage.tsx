@@ -20,22 +20,16 @@ import { useStoryStore } from '../stores/storyStore';
 
 const CHARACTER_TYPE_OPTIONS = [
   { label: '主角', value: 'protagonist' },
-  { label: '反派', value: 'antagonist' },
-  { label: '配角', value: 'supporting' },
   { label: 'NPC', value: 'npc' },
 ];
 
 const TYPE_COLOR_MAP: Record<string, string> = {
   protagonist: 'blue',
-  antagonist: 'red',
-  supporting: 'green',
   npc: 'default',
 };
 
 const TYPE_LABEL_MAP: Record<string, string> = {
   protagonist: '主角',
-  antagonist: '反派',
-  supporting: '配角',
   npc: 'NPC',
 };
 

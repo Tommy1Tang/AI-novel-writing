@@ -42,30 +42,13 @@ import type { CharacterFeature, CharacterRelationship, CharacterMemory } from '.
 
 const TYPE_LABEL_MAP: Record<string, string> = {
   protagonist: '主角',
-  antagonist: '反派',
-  supporting: '配角',
   npc: 'NPC',
 };
 
 const TYPE_COLOR_MAP: Record<string, string> = {
   protagonist: 'blue',
-  antagonist: 'red',
-  supporting: 'green',
   npc: 'default',
 };
-
-const RELATIONSHIP_TYPE_OPTIONS = [
-  { label: '父子/母子', value: 'parent-child' },
-  { label: '师徒', value: 'master-student' },
-  { label: '恋人', value: 'lover' },
-  { label: '夫妻', value: 'spouse' },
-  { label: '朋友', value: 'friend' },
-  { label: '敌对', value: 'enemy' },
-  { label: '宿敌', value: 'rival' },
-  { label: '同事', value: 'colleague' },
-  { label: '主仆', value: 'master-servant' },
-  { label: '兄弟/姐妹', value: 'sibling' },
-];
 
 const MEMORY_STATUS_MAP: Record<string, { label: string; color: string }> = {
   active: { label: '活跃', color: 'green' },
@@ -130,6 +113,11 @@ export default function CharacterDetailPage() {
     importance: 5,
   });
   const [editingMemory, setEditingMemory] = useState<CharacterMemory | null>(null);
+
+  // ── 添加特征状态 ──
+  const [showAddFeature, setShowAddFeature] = useState(false);
+  const [newFeatureKey, setNewFeatureKey] = useState('');
+  const [newFeatureValue, setNewFeatureValue] = useState('');
 
   useEffect(() => {
     if (storyId && characterId) {
@@ -306,6 +294,28 @@ export default function CharacterDetailPage() {
     }
   };
 
+  // ── 添加特征 ──
+  const handleAddFeature = async () => {
+    if (!storyId || !characterId) return;
+    if (!newFeatureKey.trim()) {
+      message.warning('请输入特征键名');
+      return;
+    }
+    try {
+      await updateFeatures(storyId, characterId, [
+        { feature_key: newFeatureKey.trim(), value: newFeatureValue.trim() || null },
+      ]);
+      message.success('特征添加成功');
+      setShowAddFeature(false);
+      setNewFeatureKey('');
+      setNewFeatureValue('');
+      // 刷新特征列表
+      fetchFeatures(storyId, characterId);
+    } catch {
+      message.error('添加特征失败');
+    }
+  };
+
   // ── 获取角色名称 ──
   const getCharacterName = (charId: string) => {
     const char = characters.find((c) => c.id === charId);
@@ -336,18 +346,23 @@ export default function CharacterDetailPage() {
             </Button>
           </div>
         ) : (
-          <Button icon={<EditOutlined />} onClick={startEditFeatures}>
-            编辑
-          </Button>
+          <div className="flex gap-2">
+            <Button icon={<PlusOutlined />} onClick={() => setShowAddFeature(true)}>
+              添加特征
+            </Button>
+            <Button icon={<EditOutlined />} onClick={startEditFeatures}>
+              编辑
+            </Button>
+          </div>
         )
       }
     >
       <Spin spinning={featuresLoading}>
         {features.length === 0 && !isEditing ? (
           <Empty description="暂无特征数据">
-            <p className="text-gray-400 text-sm mt-2">
-              请先在「特征定义」中创建特征，然后才能编辑角色特征值
-            </p>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowAddFeature(true)}>
+              添加特征
+            </Button>
           </Empty>
         ) : (
           <div className="space-y-6">
@@ -391,6 +406,42 @@ export default function CharacterDetailPage() {
           </div>
         )}
       </Spin>
+
+      {/* 添加特征弹窗 */}
+      <Modal
+        title="添加特征"
+        open={showAddFeature}
+        onOk={handleAddFeature}
+        onCancel={() => {
+          setShowAddFeature(false);
+          setNewFeatureKey('');
+          setNewFeatureValue('');
+        }}
+        okText="添加"
+        cancelText="取消"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium mb-1">特征键名</label>
+            <Input
+              placeholder="请输入特征键名，如：feature_name, feature_age"
+              value={newFeatureKey}
+              onChange={(e) => setNewFeatureKey(e.target.value)}
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              键名用于系统识别，建议使用英文和下划线
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">特征值</label>
+            <Input
+              placeholder="请输入特征值"
+              value={newFeatureValue}
+              onChange={(e) => setNewFeatureValue(e.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
     </Card>
   );
 
@@ -418,7 +469,6 @@ export default function CharacterDetailPage() {
               const isChar1 = rel.character_id_1 === characterId;
               const otherCharId = isChar1 ? rel.character_id_2 : rel.character_id_1;
               const otherCharName = getCharacterName(otherCharId);
-              const typeOption = RELATIONSHIP_TYPE_OPTIONS.find((t) => t.value === rel.relationship_type);
 
               return (
                 <List.Item
@@ -438,7 +488,7 @@ export default function CharacterDetailPage() {
                       <span>
                         <span className="font-medium">{currentCharacter.name}</span>
                         <span className="mx-2 text-gray-400">→</span>
-                        <Tag color="blue">{typeOption?.label || rel.relationship_type}</Tag>
+                        <Tag color="blue">{rel.relationship_type}</Tag>
                         <span className="mx-2 text-gray-400">→</span>
                         <span
                           className="font-medium text-blue-600 cursor-pointer hover:underline"
@@ -482,12 +532,10 @@ export default function CharacterDetailPage() {
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">关系类型</label>
-            <Select
-              placeholder="选择关系类型"
-              value={newRelationship.relationship_type || undefined}
-              onChange={(value) => setNewRelationship((prev) => ({ ...prev, relationship_type: value }))}
-              options={RELATIONSHIP_TYPE_OPTIONS}
-              className="w-full"
+            <Input
+              placeholder="请输入关系类型，如：父子、师徒、朋友等"
+              value={newRelationship.relationship_type}
+              onChange={(e) => setNewRelationship((prev) => ({ ...prev, relationship_type: e.target.value }))}
             />
           </div>
           <div>
