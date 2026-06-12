@@ -44,11 +44,27 @@ export interface FeatureUpdateItem {
 /** 角色关系数据接口 */
 export interface CharacterRelationship {
   id: string;                      // 关系唯一标识
-  from_character_id: string;       // 发起方角色 ID
-  to_character_id: string;         // 接收方角色 ID
-  to_character_name: string;       // 接收方角色名称（方便前端展示）
+  story_id: string;                // 所属故事 ID
+  character_id_1: string;          // 角色 1 ID
+  character_id_2: string;          // 角色 2 ID
   relationship_type: string;       // 关系类型（如 father / master / enemy 等）
   description: string | null;      // 关系描述说明
+  created_at: string;              // 创建时间
+  updated_at: string;              // 更新时间
+}
+
+/** 角色记忆数据接口 */
+export interface CharacterMemory {
+  id: string;                      // 记忆唯一标识
+  story_id: string;                // 所属故事 ID
+  character_id: string;            // 所属角色 ID
+  content: string;                 // 记忆内容
+  tags: string[] | null;           // 标签列表
+  importance: number;              // 重要性 1-10
+  status: string;                  // 状态：active/faded/forgotten
+  created_chapter: number | null;  // 产生的章节号
+  created_at: string;              // 创建时间
+  updated_at: string;              // 更新时间
 }
 
 // ─── API 端点路径构建函数 ──────────────────────────────────
@@ -61,6 +77,13 @@ const DETAIL = (storyId: string, characterId: string) =>
 /** 构建角色特征管理端点路径 */
 const FEATURES = (storyId: string, characterId: string) =>
   `/stories/${storyId}/characters/${characterId}/features`;
+
+/** 构建角色关系管理端点路径 */
+const RELATIONSHIPS = (storyId: string) => `/stories/${storyId}/relationships`;
+
+/** 构建角色记忆管理端点路径 */
+const MEMORIES = (storyId: string, characterId: string) =>
+  `/stories/${storyId}/characters/${characterId}/memories`;
 
 // ─── API 封装 ───────────────────────────────────────────────
 
@@ -136,4 +159,86 @@ export const characterApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }).then((r) => r.data);
   },
+
+  // ─── 关系管理 ─────────────────────────────────────────────
+
+  /**
+   * 获取故事中的所有角色关系
+   * @param storyId 故事 ID
+   */
+  listRelationships: (storyId: string) =>
+    api.get<CharacterRelationship[]>(RELATIONSHIPS(storyId)).then((r) => r.data),
+
+  /**
+   * 获取指定角色的所有关系
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   */
+  getCharacterRelationships: (storyId: string, characterId: string) =>
+    api.get<CharacterRelationship[]>(`${RELATIONSHIPS(storyId)}/characters/${characterId}`).then((r) => r.data),
+
+  /**
+   * 创建角色关系
+   * @param storyId 故事 ID
+   * @param data 关系数据
+   */
+  createRelationship: (storyId: string, data: { character_id_1: string; character_id_2: string; relationship_type: string; description?: string }) =>
+    api.post<CharacterRelationship>(RELATIONSHIPS(storyId), data).then((r) => r.data),
+
+  /**
+   * 删除角色关系
+   * @param storyId 故事 ID
+   * @param relationshipId 关系 ID
+   */
+  deleteRelationship: (storyId: string, relationshipId: string) =>
+    api.delete(`${RELATIONSHIPS(storyId)}/${relationshipId}`).then((r) => r.data),
+
+  // ─── 记忆管理 ─────────────────────────────────────────────
+
+  /**
+   * 获取角色的所有记忆
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   * @param status 可选，按状态过滤
+   */
+  listMemories: (storyId: string, characterId: string, status?: string) =>
+    api.get<CharacterMemory[]>(MEMORIES(storyId, characterId), { params: status ? { status } : {} }).then((r) => r.data),
+
+  /**
+   * 创建角色记忆
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   * @param data 记忆数据
+   */
+  createMemory: (storyId: string, characterId: string, data: { content: string; tags?: string[]; importance?: number; created_chapter?: number }) =>
+    api.post<CharacterMemory>(MEMORIES(storyId, characterId), data).then((r) => r.data),
+
+  /**
+   * 更新角色记忆
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   * @param memoryId 记忆 ID
+   * @param data 更新数据
+   */
+  updateMemory: (storyId: string, characterId: string, memoryId: string, data: { content?: string; tags?: string[]; importance?: number }) =>
+    api.put<CharacterMemory>(`${MEMORIES(storyId, characterId)}/${memoryId}`, data).then((r) => r.data),
+
+  /**
+   * 删除角色记忆
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   * @param memoryId 记忆 ID
+   */
+  deleteMemory: (storyId: string, characterId: string, memoryId: string) =>
+    api.delete(`${MEMORIES(storyId, characterId)}/${memoryId}`).then((r) => r.data),
+
+  /**
+   * 更新记忆状态
+   * @param storyId 故事 ID
+   * @param characterId 角色 ID
+   * @param memoryId 记忆 ID
+   * @param status 新状态
+   */
+  updateMemoryStatus: (storyId: string, characterId: string, memoryId: string, status: string) =>
+    api.put<CharacterMemory>(`${MEMORIES(storyId, characterId)}/${memoryId}/status`, { status }).then((r) => r.data),
 };

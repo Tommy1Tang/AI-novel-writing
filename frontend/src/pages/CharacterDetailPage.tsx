@@ -3,12 +3,28 @@
  *
  * 展示单个角色的完整信息，包括基本信息和特征值。
  * 支持在线编辑角色名称、描述和自定义特征值（EAV 模式）。
- * 标签页包含：特征编辑、关系管理（Phase 3）、角色记忆（Phase 3）。
+ * 标签页包含：特征编辑、关系管理、角色记忆。
  */
 
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Card, Spin, Descriptions, Tag, Tabs, Input, message, Empty } from 'antd';
+import {
+  Button,
+  Card,
+  Spin,
+  Descriptions,
+  Tag,
+  Tabs,
+  Input,
+  message,
+  Empty,
+  Modal,
+  Select,
+  List,
+  Popconfirm,
+  Rate,
+  Badge,
+} from 'antd';
 import {
   ArrowLeftOutlined,
   EditOutlined,
@@ -16,10 +32,13 @@ import {
   UserOutlined,
   TeamOutlined,
   ClockCircleOutlined,
+  PlusOutlined,
+  DeleteOutlined,
+  LinkOutlined,
 } from '@ant-design/icons';
 import { useCharacterStore } from '../stores/characterStore';
 import { useStoryStore } from '../stores/storyStore';
-import type { CharacterFeature } from '../api/characterApi';
+import type { CharacterFeature, CharacterRelationship, CharacterMemory } from '../api/characterApi';
 
 const TYPE_LABEL_MAP: Record<string, string> = {
   protagonist: '主角',
@@ -35,6 +54,25 @@ const TYPE_COLOR_MAP: Record<string, string> = {
   npc: 'default',
 };
 
+const RELATIONSHIP_TYPE_OPTIONS = [
+  { label: '父子/母子', value: 'parent-child' },
+  { label: '师徒', value: 'master-student' },
+  { label: '恋人', value: 'lover' },
+  { label: '夫妻', value: 'spouse' },
+  { label: '朋友', value: 'friend' },
+  { label: '敌对', value: 'enemy' },
+  { label: '宿敌', value: 'rival' },
+  { label: '同事', value: 'colleague' },
+  { label: '主仆', value: 'master-servant' },
+  { label: '兄弟/姐妹', value: 'sibling' },
+];
+
+const MEMORY_STATUS_MAP: Record<string, { label: string; color: string }> = {
+  active: { label: '活跃', color: 'green' },
+  faded: { label: '淡忘', color: 'orange' },
+  forgotten: { label: '遗忘', color: 'default' },
+};
+
 export default function CharacterDetailPage() {
   const { storyId, characterId } = useParams<{ storyId: string; characterId: string }>();
   const navigate = useNavigate();
@@ -44,13 +82,25 @@ export default function CharacterDetailPage() {
     features,
     loading,
     featuresLoading,
+    relationships,
+    relationshipsLoading,
+    memories,
+    memoriesLoading,
     fetchCurrentCharacter,
     fetchFeatures,
     updateFeatures,
     updateCharacter,
+    fetchRelationships,
+    createRelationship,
+    deleteRelationship,
+    fetchMemories,
+    createMemory,
+    updateMemory,
+    deleteMemory,
+    updateMemoryStatus,
     clearCurrent,
   } = useCharacterStore();
-  const { currentStory, fetchStory } = useStoryStore();
+  const { currentStory, fetchStory, characters, fetchCharacters } = useStoryStore();
 
   // ── 特征编辑状态 ──
   const [editingFeatures, setEditingFeatures] = useState<Record<string, string>>({});
@@ -62,14 +112,34 @@ export default function CharacterDetailPage() {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
 
+  // ── 关系管理状态 ──
+  const [showAddRelationship, setShowAddRelationship] = useState(false);
+  const [newRelationship, setNewRelationship] = useState({
+    character_id_2: '',
+    relationship_type: '',
+    description: '',
+  });
+
+  // ── 记忆管理状态 ──
+  const [showAddMemory, setShowAddMemory] = useState(false);
+  const [newMemory, setNewMemory] = useState({
+    content: '',
+    tags: [] as string[],
+    importance: 5,
+  });
+  const [editingMemory, setEditingMemory] = useState<CharacterMemory | null>(null);
+
   useEffect(() => {
     if (storyId && characterId) {
       fetchStory(storyId);
       fetchCurrentCharacter(storyId, characterId);
       fetchFeatures(storyId, characterId);
+      fetchRelationships(storyId, characterId);
+      fetchMemories(storyId, characterId);
+      fetchCharacters(storyId);
     }
     return () => clearCurrent();
-  }, [storyId, characterId, fetchStory, fetchCurrentCharacter, fetchFeatures, clearCurrent]);
+  }, [storyId, characterId, fetchStory, fetchCurrentCharacter, fetchFeatures, fetchRelationships, fetchMemories, fetchCharacters, clearCurrent]);
 
   // ── 特征按组分组 ──
   const groupedFeatures: Record<string, CharacterFeature[]> = {};
@@ -138,6 +208,111 @@ export default function CharacterDetailPage() {
     }
   };
 
+  // ── 添加关系 ──
+  const handleAddRelationship = async () => {
+    if (!storyId || !characterId) return;
+    if (!newRelationship.character_id_2 || !newRelationship.relationship_type) {
+      message.warning('请选择目标角色和关系类型');
+      return;
+    }
+    try {
+      await createRelationship(storyId, {
+        character_id_1: characterId,
+        character_id_2: newRelationship.character_id_2,
+        relationship_type: newRelationship.relationship_type,
+        description: newRelationship.description || undefined,
+      });
+      message.success('关系创建成功');
+      setShowAddRelationship(false);
+      setNewRelationship({ character_id_2: '', relationship_type: '', description: '' });
+    } catch {
+      message.error('创建关系失败');
+    }
+  };
+
+  // ── 删除关系 ──
+  const handleDeleteRelationship = async (relationshipId: string) => {
+    if (!storyId) return;
+    try {
+      await deleteRelationship(storyId, relationshipId);
+      message.success('关系删除成功');
+    } catch {
+      message.error('删除关系失败');
+    }
+  };
+
+  // ── 添加记忆 ──
+  const handleAddMemory = async () => {
+    if (!storyId || !characterId) return;
+    if (!newMemory.content.trim()) {
+      message.warning('请输入记忆内容');
+      return;
+    }
+    try {
+      await createMemory(storyId, characterId, {
+        content: newMemory.content.trim(),
+        tags: newMemory.tags.length > 0 ? newMemory.tags : undefined,
+        importance: newMemory.importance,
+      });
+      message.success('记忆创建成功');
+      setShowAddMemory(false);
+      setNewMemory({ content: '', tags: [], importance: 5 });
+    } catch {
+      message.error('创建记忆失败');
+    }
+  };
+
+  // ── 更新记忆 ──
+  const handleUpdateMemory = async () => {
+    if (!storyId || !characterId || !editingMemory) return;
+    if (!editingMemory.content.trim()) {
+      message.warning('请输入记忆内容');
+      return;
+    }
+    try {
+      await updateMemory(storyId, characterId, editingMemory.id, {
+        content: editingMemory.content.trim(),
+        tags: editingMemory.tags || undefined,
+        importance: editingMemory.importance,
+      });
+      message.success('记忆更新成功');
+      setEditingMemory(null);
+    } catch {
+      message.error('更新记忆失败');
+    }
+  };
+
+  // ── 删除记忆 ──
+  const handleDeleteMemory = async (memoryId: string) => {
+    if (!storyId || !characterId) return;
+    try {
+      await deleteMemory(storyId, characterId, memoryId);
+      message.success('记忆删除成功');
+    } catch {
+      message.error('删除记忆失败');
+    }
+  };
+
+  // ── 更新记忆状态 ──
+  const handleUpdateMemoryStatus = async (memoryId: string, status: string) => {
+    if (!storyId || !characterId) return;
+    try {
+      await updateMemoryStatus(storyId, characterId, memoryId, status);
+      message.success('状态更新成功');
+    } catch {
+      message.error('更新状态失败');
+    }
+  };
+
+  // ── 获取角色名称 ──
+  const getCharacterName = (charId: string) => {
+    const char = characters.find((c) => c.id === charId);
+    return char?.name || '未知角色';
+  };
+
+  // ── 过滤可选角色（排除当前角色） ──
+  const availableCharacters = characters.filter((c) => c.id !== characterId);
+
   if (loading || !currentCharacter) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -168,9 +343,9 @@ export default function CharacterDetailPage() {
       <Spin spinning={featuresLoading}>
         {features.length === 0 && !isEditing ? (
           <Empty description="暂无特征数据">
-            <Button type="primary" onClick={startEditFeatures}>
-              添加特征
-            </Button>
+            <p className="text-gray-400 text-sm mt-2">
+              请先在「特征定义」中创建特征，然后才能编辑角色特征值
+            </p>
           </Empty>
         ) : (
           <div className="space-y-6">
@@ -219,21 +394,284 @@ export default function CharacterDetailPage() {
 
   // ── Tab 内容：关系面板 ──
   const relationshipsTab = (
-    <Card title="角色关系">
-      <Empty description="关系管理功能将在 Phase 3 实现" />
+    <Card
+      title="角色关系"
+      extra={
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => setShowAddRelationship(true)}
+        >
+          添加关系
+        </Button>
+      }
+    >
+      <Spin spinning={relationshipsLoading}>
+        {relationships.length === 0 ? (
+          <Empty description="暂无关系数据" />
+        ) : (
+          <List
+            dataSource={relationships}
+            renderItem={(rel: CharacterRelationship) => {
+              const isChar1 = rel.character_id_1 === characterId;
+              const otherCharId = isChar1 ? rel.character_id_2 : rel.character_id_1;
+              const otherCharName = getCharacterName(otherCharId);
+              const typeOption = RELATIONSHIP_TYPE_OPTIONS.find((t) => t.value === rel.relationship_type);
+
+              return (
+                <List.Item
+                  actions={[
+                    <Popconfirm
+                      key="delete"
+                      title="确定删除此关系吗？"
+                      onConfirm={() => handleDeleteRelationship(rel.id)}
+                    >
+                      <Button type="text" danger icon={<DeleteOutlined />} />
+                    </Popconfirm>,
+                  ]}
+                >
+                  <List.Item.Meta
+                    avatar={<LinkOutlined className="text-blue-500 text-lg" />}
+                    title={
+                      <span>
+                        <span className="font-medium">{currentCharacter.name}</span>
+                        <span className="mx-2 text-gray-400">→</span>
+                        <Tag color="blue">{typeOption?.label || rel.relationship_type}</Tag>
+                        <span className="mx-2 text-gray-400">→</span>
+                        <span
+                          className="font-medium text-blue-600 cursor-pointer hover:underline"
+                          onClick={() => navigate(`/stories/${storyId}/characters/${otherCharId}`)}
+                        >
+                          {otherCharName}
+                        </span>
+                      </span>
+                    }
+                    description={rel.description || '暂无描述'}
+                  />
+                </List.Item>
+              );
+            }}
+          />
+        )}
+      </Spin>
+
+      {/* 添加关系弹窗 */}
+      <Modal
+        title="添加角色关系"
+        open={showAddRelationship}
+        onOk={handleAddRelationship}
+        onCancel={() => {
+          setShowAddRelationship(false);
+          setNewRelationship({ character_id_2: '', relationship_type: '', description: '' });
+        }}
+        okText="创建"
+        cancelText="取消"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium mb-1">目标角色</label>
+            <Select
+              placeholder="选择目标角色"
+              value={newRelationship.character_id_2 || undefined}
+              onChange={(value) => setNewRelationship((prev) => ({ ...prev, character_id_2: value }))}
+              options={availableCharacters.map((c) => ({ label: c.name, value: c.id }))}
+              className="w-full"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">关系类型</label>
+            <Select
+              placeholder="选择关系类型"
+              value={newRelationship.relationship_type || undefined}
+              onChange={(value) => setNewRelationship((prev) => ({ ...prev, relationship_type: value }))}
+              options={RELATIONSHIP_TYPE_OPTIONS}
+              className="w-full"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">关系描述（可选）</label>
+            <Input.TextArea
+              placeholder="描述关系的详细情况"
+              value={newRelationship.description}
+              onChange={(e) => setNewRelationship((prev) => ({ ...prev, description: e.target.value }))}
+              rows={3}
+            />
+          </div>
+        </div>
+      </Modal>
     </Card>
   );
 
   // ── Tab 内容：记忆面板 ──
   const memoriesTab = (
-    <Card title="角色记忆">
-      <div className="flex items-center gap-2 text-gray-400 mb-4">
-        <ClockCircleOutlined />
-        <span>记忆功能将在 Phase 3 实现</span>
-      </div>
-      <p className="text-gray-500">
-        此功能将包括角色记忆提取、记忆衰减、重要记忆标记等，用于在 AI 对话中保持角色的一致性。
-      </p>
+    <Card
+      title="角色记忆"
+      extra={
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => setShowAddMemory(true)}
+        >
+          添加记忆
+        </Button>
+      }
+    >
+      <Spin spinning={memoriesLoading}>
+        {memories.length === 0 ? (
+          <Empty description="暂无记忆数据" />
+        ) : (
+          <List
+            dataSource={memories}
+            renderItem={(memory: CharacterMemory) => {
+              const statusInfo = MEMORY_STATUS_MAP[memory.status] || { label: memory.status, color: 'default' };
+
+              return (
+                <List.Item
+                  actions={[
+                    <Button
+                      key="edit"
+                      type="text"
+                      icon={<EditOutlined />}
+                      onClick={() => setEditingMemory({ ...memory })}
+                    />,
+                    <Popconfirm
+                      key="delete"
+                      title="确定删除此记忆吗？"
+                      onConfirm={() => handleDeleteMemory(memory.id)}
+                    >
+                      <Button type="text" danger icon={<DeleteOutlined />} />
+                    </Popconfirm>,
+                  ]}
+                >
+                  <List.Item.Meta
+                    avatar={<ClockCircleOutlined className="text-purple-500 text-lg" />}
+                    title={
+                      <div className="flex items-center gap-2">
+                        <span className="line-clamp-1">{memory.content}</span>
+                        <Badge status={statusInfo.color as any} text={statusInfo.label} />
+                      </div>
+                    }
+                    description={
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-400">重要性：</span>
+                          <Rate disabled value={memory.importance} count={10} className="text-xs" />
+                        </div>
+                        {memory.tags && memory.tags.length > 0 && (
+                          <div className="flex gap-1">
+                            {memory.tags.map((tag, idx) => (
+                              <Tag key={idx} className="text-xs">
+                                {tag}
+                              </Tag>
+                            ))}
+                          </div>
+                        )}
+                        {memory.created_chapter && (
+                          <span className="text-xs text-gray-400">第 {memory.created_chapter} 章</span>
+                        )}
+                      </div>
+                    }
+                  />
+                  <Select
+                    size="small"
+                    value={memory.status}
+                    onChange={(value) => handleUpdateMemoryStatus(memory.id, value)}
+                    options={[
+                      { label: '活跃', value: 'active' },
+                      { label: '淡忘', value: 'faded' },
+                      { label: '遗忘', value: 'forgotten' },
+                    ]}
+                    className="w-20"
+                  />
+                </List.Item>
+              );
+            }}
+          />
+        )}
+      </Spin>
+
+      {/* 添加记忆弹窗 */}
+      <Modal
+        title="添加角色记忆"
+        open={showAddMemory}
+        onOk={handleAddMemory}
+        onCancel={() => {
+          setShowAddMemory(false);
+          setNewMemory({ content: '', tags: [], importance: 5 });
+        }}
+        okText="创建"
+        cancelText="取消"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium mb-1">记忆内容</label>
+            <Input.TextArea
+              placeholder="描述角色的记忆内容"
+              value={newMemory.content}
+              onChange={(e) => setNewMemory((prev) => ({ ...prev, content: e.target.value }))}
+              rows={4}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">重要性 (1-10)</label>
+            <Rate
+              count={10}
+              value={newMemory.importance}
+              onChange={(value) => setNewMemory((prev) => ({ ...prev, importance: value }))}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">标签（可选，按回车添加）</label>
+            <Select
+              mode="tags"
+              placeholder="输入标签后按回车"
+              value={newMemory.tags}
+              onChange={(value) => setNewMemory((prev) => ({ ...prev, tags: value }))}
+              className="w-full"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* 编辑记忆弹窗 */}
+      <Modal
+        title="编辑角色记忆"
+        open={!!editingMemory}
+        onOk={handleUpdateMemory}
+        onCancel={() => setEditingMemory(null)}
+        okText="保存"
+        cancelText="取消"
+      >
+        {editingMemory && (
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium mb-1">记忆内容</label>
+              <Input.TextArea
+                value={editingMemory.content}
+                onChange={(e) => setEditingMemory((prev) => prev ? { ...prev, content: e.target.value } : null)}
+                rows={4}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">重要性 (1-10)</label>
+              <Rate
+                count={10}
+                value={editingMemory.importance}
+                onChange={(value) => setEditingMemory((prev) => prev ? { ...prev, importance: value } : null)}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">标签（可选，按回车添加）</label>
+              <Select
+                mode="tags"
+                value={editingMemory.tags || []}
+                onChange={(value) => setEditingMemory((prev) => prev ? { ...prev, tags: value } : null)}
+                className="w-full"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
     </Card>
   );
 

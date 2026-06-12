@@ -14,6 +14,8 @@ import {
   type Character,
   type CharacterFeature,
   type FeatureUpdateItem,
+  type CharacterRelationship,
+  type CharacterMemory,
 } from '../api/characterApi';
 import { storyApi } from '../api';
 
@@ -26,6 +28,14 @@ interface CharacterStore {
   currentCharacter: Character | null;
   features: CharacterFeature[];
   featuresLoading: boolean;
+
+  // ── 关系管理 ──
+  relationships: CharacterRelationship[];
+  relationshipsLoading: boolean;
+
+  // ── 记忆管理 ──
+  memories: CharacterMemory[];
+  memoriesLoading: boolean;
 
   // ── 故事名称（用于页面抬头） ──
   storyName: string;
@@ -51,6 +61,19 @@ interface CharacterStore {
     features: FeatureUpdateItem[]
   ) => Promise<void>;
   importCharacters: (storyId: string, file: File) => Promise<{ imported: number; skipped: number }>;
+
+  // ── 关系 Actions ──
+  fetchRelationships: (storyId: string, characterId: string) => Promise<void>;
+  createRelationship: (storyId: string, data: { character_id_1: string; character_id_2: string; relationship_type: string; description?: string }) => Promise<CharacterRelationship>;
+  deleteRelationship: (storyId: string, relationshipId: string) => Promise<void>;
+
+  // ── 记忆 Actions ──
+  fetchMemories: (storyId: string, characterId: string) => Promise<void>;
+  createMemory: (storyId: string, characterId: string, data: { content: string; tags?: string[]; importance?: number; created_chapter?: number }) => Promise<CharacterMemory>;
+  updateMemory: (storyId: string, characterId: string, memoryId: string, data: { content?: string; tags?: string[]; importance?: number }) => Promise<void>;
+  deleteMemory: (storyId: string, characterId: string, memoryId: string) => Promise<void>;
+  updateMemoryStatus: (storyId: string, characterId: string, memoryId: string, status: string) => Promise<void>;
+
   clearCurrent: () => void;
 }
 
@@ -60,6 +83,10 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
   currentCharacter: null,
   features: [],
   featuresLoading: false,
+  relationships: [],
+  relationshipsLoading: false,
+  memories: [],
+  memoriesLoading: false,
   storyName: '',
 
   fetchStoryName: async (storyId: string) => {
@@ -140,7 +167,73 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
     return result;
   },
 
+  // ── 关系管理 ──
+
+  fetchRelationships: async (storyId: string, characterId: string) => {
+    set({ relationshipsLoading: true });
+    try {
+      const data = await characterApi.getCharacterRelationships(storyId, characterId);
+      set({ relationships: data, relationshipsLoading: false });
+    } catch (error) {
+      set({ relationshipsLoading: false });
+      throw error;
+    }
+  },
+
+  createRelationship: async (storyId, data) => {
+    const relationship = await characterApi.createRelationship(storyId, data);
+    set((state) => ({ relationships: [...state.relationships, relationship] }));
+    return relationship;
+  },
+
+  deleteRelationship: async (storyId, relationshipId) => {
+    await characterApi.deleteRelationship(storyId, relationshipId);
+    set((state) => ({
+      relationships: state.relationships.filter((r) => r.id !== relationshipId),
+    }));
+  },
+
+  // ── 记忆管理 ──
+
+  fetchMemories: async (storyId: string, characterId: string) => {
+    set({ memoriesLoading: true });
+    try {
+      const data = await characterApi.listMemories(storyId, characterId);
+      set({ memories: data, memoriesLoading: false });
+    } catch (error) {
+      set({ memoriesLoading: false });
+      throw error;
+    }
+  },
+
+  createMemory: async (storyId, characterId, data) => {
+    const memory = await characterApi.createMemory(storyId, characterId, data);
+    set((state) => ({ memories: [...state.memories, memory] }));
+    return memory;
+  },
+
+  updateMemory: async (storyId, characterId, memoryId, data) => {
+    const updated = await characterApi.updateMemory(storyId, characterId, memoryId, data);
+    set((state) => ({
+      memories: state.memories.map((m) => (m.id === memoryId ? updated : m)),
+    }));
+  },
+
+  deleteMemory: async (storyId, characterId, memoryId) => {
+    await characterApi.deleteMemory(storyId, characterId, memoryId);
+    set((state) => ({
+      memories: state.memories.filter((m) => m.id !== memoryId),
+    }));
+  },
+
+  updateMemoryStatus: async (storyId, characterId, memoryId, status) => {
+    const updated = await characterApi.updateMemoryStatus(storyId, characterId, memoryId, status);
+    set((state) => ({
+      memories: state.memories.map((m) => (m.id === memoryId ? updated : m)),
+    }));
+  },
+
   clearCurrent: () => {
-    set({ currentCharacter: null, features: [] });
+    set({ currentCharacter: null, features: [], relationships: [], memories: [] });
   },
 }));

@@ -32,6 +32,7 @@ from api.chat import router as chat_router
 from api.events import router as events_router
 from api.foreshadows import router as foreshadows_router
 from api.quests import router as quests_router
+from api.memories import router as memories_router
 
 # 确保数据目录存在
 os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -67,6 +68,11 @@ app.include_router(chat_router, prefix="/api/stories/{story_id}", tags=["chat"])
 app.include_router(events_router, prefix="/api/stories/{story_id}/events", tags=["events"])
 app.include_router(foreshadows_router, prefix="/api/stories/{story_id}/foreshadows", tags=["foreshadows"])
 app.include_router(quests_router, prefix="/api/stories/{story_id}/quests", tags=["quests"])
+app.include_router(
+    memories_router,
+    prefix="/api/stories/{story_id}/characters/{character_id}/memories",
+    tags=["memories"]
+)
 
 # 系统设置（顶级路由）
 app.include_router(settings_router, prefix="/api/settings", tags=["settings"])

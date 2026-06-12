@@ -66,4 +66,43 @@
 
 ---
 
+### Bug #005
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 角色详情页点击"添加特征"后显示空白，无法添加特征 |
+| **错误原因** | 前端代码逻辑问题：当 features 为空时显示"添加特征"按钮，但点击后只是切换编辑模式，由于没有预定义的特征定义（feature_definitions），所以编辑界面无内容可编辑 |
+| **修复方案** | 优化用户体验：当没有特征定义时，提示用户先创建特征定义；或者允许在角色页面直接创建特征值（需要配合特征定义管理） |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `frontend/src/pages/CharacterDetailPage.tsx` |
+
+---
+
+### Bug #006
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 角色详情页"关系"Tab 显示"关系管理功能将在 Phase 3 实现"占位符 |
+| **错误原因** | 后端 relationships.py 已实现完整 CRUD API，但前端未实现对应功能：characterApi.ts 无关系管理方法，characterStore.ts 无关系状态，CharacterDetailPage.tsx 只是占位符 |
+| **修复方案** | 实现完整的关系管理前端功能：API 方法、状态管理、UI 界面 |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `frontend/src/api/characterApi.ts`, `frontend/src/stores/characterStore.ts`, `frontend/src/pages/CharacterDetailPage.tsx` |
+
+---
+
+### Bug #007
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 角色详情页"记忆"Tab 显示"记忆功能将在 Phase 3 实现"占位符 |
+| **错误原因** | 前后端均未实现角色记忆功能：后端无 memories.py 文件，前端无记忆相关 API 和状态管理 |
+| **修复方案** | 实现完整的角色记忆功能：后端 API、前端 API 封装、状态管理、UI 界面 |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `backend/api/memories.py`, `backend/modules/common/models.py`, `frontend/src/api/characterApi.ts`, `frontend/src/stores/characterStore.ts`, `frontend/src/pages/CharacterDetailPage.tsx` |
+
+---
+
 （后续 bug 记录请在此处追加）
