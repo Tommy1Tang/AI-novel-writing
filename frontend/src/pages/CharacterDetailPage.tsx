@@ -1,3 +1,11 @@
+/**
+ * 角色详情页面
+ *
+ * 展示单个角色的完整信息，包括基本信息和特征值。
+ * 支持在线编辑角色名称、描述和自定义特征值（EAV 模式）。
+ * 标签页包含：特征编辑、关系管理（Phase 3）、角色记忆（Phase 3）。
+ */
+
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Spin, Descriptions, Tag, Tabs, Input, message, Empty } from 'antd';

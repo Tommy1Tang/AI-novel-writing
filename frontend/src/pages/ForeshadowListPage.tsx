@@ -1,3 +1,11 @@
+/**
+ * 伏笔列表页面
+ *
+ * 管理故事中的伏笔（线索/暗示），支持按状态筛选。
+ * 伏笔状态流转：pending → ready → activated。
+ * 支持创建、编辑、删除、激活伏笔操作。
+ */
+
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Input, Modal, Table, Tabs, Tag, message, Empty, Spin, Tooltip } from 'antd';

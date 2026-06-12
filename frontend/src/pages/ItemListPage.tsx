@@ -1,3 +1,11 @@
+/**
+ * 物品列表页面
+ *
+ * 管理故事中的物品，使用表格布局展示。
+ * 支持按类型筛选、创建新物品、删除物品等功能。
+ * 物品可被角色或场景持有。
+ */
+
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Input, Modal, Select, Table, message, Tag } from 'antd';

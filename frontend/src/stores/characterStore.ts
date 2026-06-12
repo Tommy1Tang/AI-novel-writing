@@ -1,3 +1,13 @@
+/**
+ * 角色状态管理 Store
+ *
+ * 使用 Zustand 管理角色相关的全局状态，包括：
+ * - 角色列表和当前角色详情
+ * - 角色特征值管理
+ * - 批量导入功能
+ * - 故事名称缓存（用于页面标题显示）
+ */
+
 import { create } from 'zustand';
 import {
   characterApi,

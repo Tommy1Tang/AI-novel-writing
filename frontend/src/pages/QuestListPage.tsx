@@ -1,3 +1,12 @@
+/**
+ * 任务列表页面
+ *
+ * 管理故事中的任务，使用表格布局展示。
+ * 任务状态流转：locked → ready → active → completed / failed。
+ * 支持创建、编辑、删除任务，以及状态变更操作。
+ * 支持按状态筛选。
+ */
+
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {

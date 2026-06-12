@@ -1,3 +1,11 @@
+/**
+ * 场景列表页面
+ *
+ * 管理故事中的场景，使用 Ant Design Tree 树形组件展示层级结构。
+ * 支持创建子场景、编辑场景、删除场景、批量导入场景。
+ * 场景通过 parent_id 形成树形层级关系（如：大陆 → 国家 → 城市 → 区域）。
+ */
+
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {

@@ -1,3 +1,12 @@
+/**
+ * 场景详情页面
+ *
+ * 展示单个场景的完整信息，包括基本信息和特征值。
+ * 支持编辑场景名称、类型、描述、父场景（树形层级），
+ * 以及自定义特征值（EAV 模式）。
+ * 特征支持分 CRUD 操作（新增/删除单条特征）。
+ */
+
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {

@@ -1,15 +1,18 @@
 """
-角色关系管理 API
+角色关系管理 API (Character Relationship Management API)
 
-本模块提供角色关系的 CRUD 操作。关系是双向的，通过两个角色 ID 和关系类型定义。
+本模块提供故事角色之间的关系 CRUD 操作。
+关系是双向的，由两个角色 ID 和关系类型共同定义。
+支持多重关系（例如两个角色可以同时有"父子"和"师徒"两种关系）。
 
-API 端点：
-- POST   /                              创建角色关系
-- GET    /                              获取故事的所有角色关系
-- GET    /characters/{character_id}     获取某个角色的所有关系
-- DELETE /{relationship_id}             删除角色关系
+关系类型示例：father（父子）、master（师徒）、lover（恋人）、
+              enemy（敌对）、friend（朋友）、rival（宿敌）等。
 
-关系类型示例：father（父子）、master（师徒）、lover（恋人）、enemy（敌对）、friend（朋友）
+API 端点说明：
+- POST   /                              创建角色间的关系
+- GET    /                              获取故事中的所有角色关系
+- GET    /characters/{character_id}     获取指定角色的全部关系
+- DELETE /{relationship_id}             删除指定的角色关系
 """
 
 from fastapi import APIRouter, HTTPException
@@ -23,13 +26,19 @@ router = APIRouter()
 
 def _format_relationship(r):
     """
-    格式化关系对象为字典
+    将 CharacterRelationship ORM 对象序列化为字典格式。
 
     Args:
-        r: CharacterRelationship 数据库对象
+        r: CharacterRelationship ORM 数据库对象（SQLAlchemy 模型实例）
 
     Returns:
-        关系信息字典
+        dict: 关系信息字典，包含：
+            - id: 关系记录的唯一标识
+            - story_id: 所属故事 ID
+            - character_id_1 / character_id_2: 构成关系的两个角色 ID
+            - relationship_type: 关系类型（如"father"、"master"等）
+            - description: 关系的详细描述（可选）
+            - created_at / updated_at: 时间戳
     """
     return {
         "id": r.id,
@@ -46,19 +55,27 @@ def _format_relationship(r):
 @router.post("/")
 async def create_relationship(story_id: str, data: dict):
     """
-    创建角色关系
+    在故事的两个角色之间创建关系。
+
+    关系是双向的，由 character_id_1 和 character_id_2 共同定义方向。
+    character_id_1、character_id_2 和 relationship_type 三个字段均为必填。
+    支持在同一个角色组合上创建多种不同类型的关系。
 
     Args:
-        story_id: 故事 ID
-        data: 关系数据，必填字段：
-            - character_id_1 (str): 角色 1 ID
-            - character_id_2 (str): 角色 2 ID
-            - relationship_type (str): 关系类型
-            - description (str): 关系描述（可选）
+        story_id: 所属故事的 ID（路径参数）
+        data: 关系创建数据（请求体 JSON），必填字段：
+            - character_id_1 (str, required): 角色 1 的 ID
+            - character_id_2 (str, required): 角色 2 的 ID
+            - relationship_type (str, required): 关系类型标识
+            - description (str, optional): 关系的详细描述或背景说明
 
     Returns:
-        创建的关系信息
+        dict: 创建成功的关系信息
+
+    Raises:
+        HTTPException 400: 必填字段缺失或数据库写入异常
     """
+    # 校验必填字段
     character_id_1 = data.get("character_id_1")
     character_id_2 = data.get("character_id_2")
     relationship_type = data.get("relationship_type")
@@ -94,16 +111,19 @@ async def create_relationship(story_id: str, data: dict):
 @router.get("/")
 async def list_relationships(story_id: str):
     """
-    获取故事的所有角色关系
+    获取故事中所有角色之间的关系列表。
+
+    返回完整的角色关系网络，用于关系图谱展示或剧情分析。
 
     Args:
-        story_id: 故事 ID
+        story_id: 所属故事的 ID（路径参数）
 
     Returns:
-        关系列表
+        list[dict]: 所有角色关系列表
     """
     session = get_session(story_id)
     try:
+        # 查询当前故事的所有关系记录
         relationships = session.query(CharacterRelationship).filter(
             CharacterRelationship.story_id == story_id
         ).all()
@@ -116,19 +136,21 @@ async def list_relationships(story_id: str):
 @router.get("/characters/{character_id}")
 async def get_character_relationships(story_id: str, character_id: str):
     """
-    获取某个角色的所有关系
+    获取指定角色的所有关系。
 
-    查询角色作为 character_id_1 或 character_id_2 的所有关系记录。
+    由于关系是双向存储的，查询时会同时匹配 character_id_1 和 character_id_2，
+    确保无论角色在关系中扮演哪一方都能被检索到。
 
     Args:
-        story_id: 故事 ID
-        character_id: 角色 ID
+        story_id: 所属故事的 ID（路径参数）
+        character_id: 目标角色的 ID（路径参数）
 
     Returns:
-        该角色的所有关系列表
+        list[dict]: 该角色参与的所有关系列表
     """
     session = get_session(story_id)
     try:
+        # 双向查询：角色可以是关系中的任意一方
         relationships = session.query(CharacterRelationship).filter(
             CharacterRelationship.story_id == story_id,
             (CharacterRelationship.character_id_1 == character_id) |
@@ -143,17 +165,25 @@ async def get_character_relationships(story_id: str, character_id: str):
 @router.delete("/{relationship_id}")
 async def delete_relationship(story_id: str, relationship_id: str):
     """
-    删除角色关系
+    从数据库中物理删除指定的角色关系。
+
+    注意：此操作不可逆，数据会从 story.db 中永久移除。
+    如需修改关系，建议删除后重新创建。
 
     Args:
-        story_id: 故事 ID
-        relationship_id: 关系 ID
+        story_id: 所属故事的 ID（路径参数）
+        relationship_id: 目标关系记录的 ID（路径参数）
 
     Returns:
-        {"success": true, "message": "Relationship deleted"}
+        dict: 删除确认信息 {"success": True, "message": "Relationship deleted"}
+
+    Raises:
+        HTTPException 404: 关系记录不存在
+        HTTPException 400: 数据库删除异常
     """
     session = get_session(story_id)
     try:
+        # 查找关系记录
         relationship = session.query(CharacterRelationship).filter(
             CharacterRelationship.id == relationship_id,
             CharacterRelationship.story_id == story_id
@@ -162,6 +192,7 @@ async def delete_relationship(story_id: str, relationship_id: str):
         if not relationship:
             raise HTTPException(status_code=404, detail="Relationship not found")
 
+        # 执行物理删除
         session.delete(relationship)
         session.commit()
 

@@ -1,3 +1,12 @@
+/**
+ * 物品详情页面
+ *
+ * 展示单个物品的完整信息，包含基本信息和特征值。
+ * 支持编辑物品名称、类型、描述，以及自定义特征值（EAV 模式）。
+ * 支持更换物品持有者（角色/场景）。
+ * 标签页包含：特征编辑、持有者管理。
+ */
+
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Spin, Descriptions, Tabs, Input, Select, Tag, message, Empty } from 'antd';

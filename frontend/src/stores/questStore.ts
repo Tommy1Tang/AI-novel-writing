@@ -1,3 +1,12 @@
+/**
+ * 任务状态管理 Store
+ *
+ * 使用 Zustand 管理任务（Quest）相关的全局状态。
+ * 任务是故事中的目标或挑战，
+ * 支持状态流转：locked → ready → active → completed / failed。
+ * 支持按状态筛选。
+ */
+
 import { create } from 'zustand';
 import { questApi, type Quest, type CreateQuestPayload, type UpdateQuestPayload } from '../api/questApi';
 

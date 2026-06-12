@@ -1,3 +1,15 @@
+/**
+ * 故事编写对话状态管理 Store
+ *
+ * 使用 Zustand 管理 AI 故事编写对话的全局状态。
+ * 核心功能：
+ * - 流式消息发送与接收（SSE 协议）
+ * - 生成内容实时展示
+ * - 停止生成、重新生成
+ * - 确认保存章节并提取信息
+ * - AbortController 管理请求取消
+ */
+
 import { create } from 'zustand';
 import {
   chatStream,

@@ -1,3 +1,14 @@
+/**
+ * 场景状态管理 Store
+ *
+ * 使用 Zustand 管理场景相关的全局状态，包括：
+ * - 树形场景列表（支持层级结构）
+ * - 扁平化场景列表
+ * - 当前查看的场景详情
+ * - 场景特征数据
+ * - 批量导入功能
+ */
+
 import { create } from 'zustand';
 import {
   locationApi,

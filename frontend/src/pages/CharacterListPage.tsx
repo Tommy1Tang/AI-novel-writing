@@ -1,3 +1,10 @@
+/**
+ * 角色列表页面
+ *
+ * 展示故事中所有角色的列表，支持创建、删除和批量导入角色。
+ * 使用卡片网格布局展示角色信息，包含类型标签和描述预览。
+ */
+
 import { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Input, Modal, Select, message, Empty, Spin, Tag } from 'antd';

@@ -1,3 +1,13 @@
+/**
+ * 物品状态管理 Store
+ *
+ * 使用 Zustand 管理物品（Item）相关的全局状态，包括：
+ * - 物品列表和当前物品详情
+ * - 物品特征值管理
+ * - 持有者管理（角色/场景）
+ * - 故事名称缓存（用于页面标题显示）
+ */
+
 import { create } from 'zustand';
 import {
   itemApi,

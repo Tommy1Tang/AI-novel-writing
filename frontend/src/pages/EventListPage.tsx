@@ -1,3 +1,12 @@
+/**
+ * 事件列表页面
+ *
+ * 管理故事中的事件，支持列表/日历视图切换。
+ * 事件是故事中发生的重要情节节点，
+ * 支持状态流转：pending → active → resolved / abandoned。
+ * 支持按状态、类型、日期范围筛选。
+ */
+
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Input, Modal, Select, Table, Tag, message, Empty, Spin, DatePicker, Tabs } from 'antd';

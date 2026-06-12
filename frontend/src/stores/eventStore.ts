@@ -1,3 +1,11 @@
+/**
+ * 事件状态管理 Store
+ *
+ * 使用 Zustand 管理事件（Event）相关的全局状态。
+ * 事件是故事中发生的重要情节节点，
+ * 支持状态流转：pending → active → resolved / abandoned。
+ */
+
 import { create } from 'zustand';
 import { eventApi, type StoryEvent, type CreateEventPayload } from '../api/eventApi';
 

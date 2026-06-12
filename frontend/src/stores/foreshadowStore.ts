@@ -1,3 +1,12 @@
+/**
+ * 伏笔状态管理 Store
+ *
+ * 使用 Zustand 管理伏笔（Foreshadow）相关的全局状态。
+ * 伏笔是故事中埋下的线索或暗示，可在后续章节中激活回收，
+ * 支持状态流转：pending → ready → activated。
+ * 页面标题使用 storyName 缓存展示。
+ */
+
 import { create } from 'zustand';
 import {
   foreshadowApi,

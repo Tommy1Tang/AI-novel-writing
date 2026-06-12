@@ -1,35 +1,55 @@
+/* =============================================================
+   全局样式表 (Global Styles)
+   
+   定义应用的 CSS 变量、颜色主题（浅色/深色）、排版和布局基础样式。
+   使用 CSS 自定义属性（var()）实现主题切换，支持系统偏好色彩方案。
+   ============================================================= */
+
+/* -------------------------------------------------------------
+   CSS 自定义属性（设计令牌）
+   定义整个应用的颜色、字体、阴影等设计基础变量。
+   浅色主题为默认值。
+   ------------------------------------------------------------- */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  /* 颜色系统 */
+  --text: #6b6375;           /* 普通文本色 */
+  --text-h: #08060d;         /* 标题文本色（高对比度） */
+  --bg: #fff;                /* 页面背景色 */
+  --border: #e5e4e7;        /* 边框色 */
+  --code-bg: #f4f3ec;       /* 代码块背景色 */
+  --accent: #aa3bff;        /* 强调色（紫色） */
+  --accent-bg: rgba(170, 59, 255, 0.1);    /* 强调色背景（透明） */
+  --accent-border: rgba(170, 59, 255, 0.5); /* 强调色边框（半透明） */
+  --social-bg: rgba(244, 243, 236, 0.5);   /* 社交按钮背景 */
+  --shadow: rgba(0, 0, 0, 0.1) 0 10px 15px -3px, 
+            rgba(0, 0, 0, 0.05) 0 4px 6px -2px;  /* 阴影效果 */
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  /* 字体系统 */
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;     /* 无衬线字体 */
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;   /* 标题字体 */
+  --mono: ui-monospace, Consolas, monospace;               /* 等宽字体（代码） */
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* 基础排版 */
+  font: 18px/145% var(--sans);        /* 字号/行高/字体 */
+  letter-spacing: 0.18px;             /* 字间距 */
+  color-scheme: light dark;           /* 支持色彩方案切换 */
+  color: var(--text);                 /* 文字颜色 */
+  background: var(--bg);              /* 背景色 */
+  font-synthesis: none;               /* 禁止浏览器合成字体样式 */
+  text-rendering: optimizeLegibility; /* 优化文字可读性 */
+  -webkit-font-smoothing: antialiased;  /* WebKit 抗锯齿 */
+  -moz-osx-font-smoothing: grayscale;   /* Firefox macOS 抗锯齿 */
 
+  /* 响应式：小屏幕缩小字号 */
   @media (max-width: 1024px) {
     font-size: 16px;
   }
 }
 
+/* -------------------------------------------------------------
+   深色主题（跟随系统偏好）
+   当用户系统设置为深色模式时自动切换为深色变量值。
+   ------------------------------------------------------------- */
 @media (prefers-color-scheme: dark) {
   :root {
     --text: #9ca3af;
@@ -41,31 +61,40 @@
     --accent-bg: rgba(192, 132, 252, 0.15);
     --accent-border: rgba(192, 132, 252, 0.5);
     --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+    --shadow: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, 
+              rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
   }
 
+  /* 深色模式下反转社交按钮图标颜色 */
   #social .button-icon {
     filter: invert(1) brightness(2);
   }
 }
 
+/* -------------------------------------------------------------
+   根容器布局
+   固定宽度 + 居中 + 最小高度撑满视口
+   ------------------------------------------------------------- */
 #root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+  width: 1126px;               /* 内容区固定宽度 */
+  max-width: 100%;             /* 小屏时自适应 */
+  margin: 0 auto;              /* 水平居中 */
+  text-align: center;          /* 默认居中排版 */
+  border-inline: 1px solid var(--border);   /* 左右边框 */
+  min-height: 100svh;          /* 最小高度撑满视口 */
+  display: flex;               /* 弹性布局 */
+  flex-direction: column;      /* 纵向排列 */
   box-sizing: border-box;
 }
 
+/* 重置 body 边距 */
 body {
   margin: 0;
 }
 
+/* -------------------------------------------------------------
+   标题样式
+   ------------------------------------------------------------- */
 h1,
 h2 {
   font-family: var(--heading);
@@ -95,6 +124,9 @@ p {
   margin: 0;
 }
 
+/* -------------------------------------------------------------
+   代码和计数器样式
+   ------------------------------------------------------------- */
 code,
 .counter {
   font-family: var(--mono);

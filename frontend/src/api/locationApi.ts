@@ -1,56 +1,71 @@
+/**
+ * 场景 API 封装模块
+ *
+ * 提供场景（Location）的 HTTP 接口封装。
+ * 场景支持树形层级结构（通过 parent_id 关联），
+ * 具有自定义特征系统（EAV 模式），支持批量导入。
+ */
+
 import axios from 'axios';
 
+/** axios 实例，baseURL 通过 Vite 代理转发到后端 */
 const api = axios.create({
   baseURL: '/api',
   headers: { 'Content-Type': 'application/json' },
 });
 
+/** 场景数据接口（对应后端 Location 模型） */
 export interface Location {
-  id: string;
-  name: string;
-  location_type: string;
-  description: string | null;
-  parent_id: string | null;
-  story_id: string;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-  children?: Location[];
+  id: string;                  // 场景 ID
+  name: string;                // 场景名称
+  location_type: string;       // 场景类型（如 village/city/forest）
+  description: string | null;  // 场景描述
+  parent_id: string | null;    // 父场景 ID（支持层级结构）
+  story_id: string;            // 所属故事 ID
+  sort_order: number;          // 排序序号
+  created_at: string;          // 创建时间
+  updated_at: string;          // 更新时间
+  children?: Location[];       // 子场景列表（树形查询时填充）
 }
 
+/** 场景树形节点接口（用于 Ant Design Tree 组件） */
 export interface LocationTreeNode {
-  key: string;
-  title: string;
-  location_type: string;
-  parent_id: string | null;
-  children?: LocationTreeNode[];
-  raw: Location;
+  key: string;                 // 节点 key
+  title: string;               // 显示标题
+  location_type: string;       // 场景类型
+  parent_id: string | null;    // 父节点 ID
+  children?: LocationTreeNode[]; // 子节点
+  raw: Location;               // 原始场景数据
 }
 
+/** 场景特征数据接口 */
 export interface LocationFeature {
-  id: string;
-  location_id: string;
-  feature_group: string;
-  feature_name: string;
-  feature_value: string;
-  created_at: string;
-  updated_at: string;
+  id: string;                  // 特征 ID
+  location_id: string;         // 关联场景 ID
+  feature_group: string;       // 特征组名
+  feature_name: string;        // 特征名
+  feature_value: string;       // 特征值
+  created_at: string;          // 创建时间
+  updated_at: string;          // 更新时间
 }
 
+/** 场景特征列表响应 */
 export interface LocationFeaturesResponse {
-  location_id: string;
-  features: LocationFeature[];
-  groups: Record<string, LocationFeature[]>;
+  location_id: string;                         // 场景 ID
+  features: LocationFeature[];                  // 全部特征列表
+  groups: Record<string, LocationFeature[]>;    // 按特征组分组的特征
 }
 
+/** 创建场景的请求参数 */
 export interface CreateLocationPayload {
-  name: string;
-  location_type: string;
-  description?: string;
-  parent_id?: string | null;
-  sort_order?: number;
+  name: string;              // 场景名称（必填）
+  location_type: string;     // 场景类型（必填）
+  description?: string;       // 场景描述
+  parent_id?: string | null; // 父场景 ID
+  sort_order?: number;       // 排序序号
 }
 
+/** 更新场景的请求参数（全部可选） */
 export interface UpdateLocationPayload {
   name?: string;
   location_type?: string;
@@ -59,8 +74,9 @@ export interface UpdateLocationPayload {
   sort_order?: number;
 }
 
+/** 批量导入场景的请求参数 */
 export interface ImportLocationsPayload {
-  locations: CreateLocationPayload[];
+  locations: CreateLocationPayload[];  // 场景数组
 }
 
 const storyLocationsBase = (storyId: string) =>
