@@ -474,39 +474,38 @@ export default function FeatureManagePage() {
                 </Button>
               </Empty>
             ) : (
-              <List
-                dataSource={definitions}
-                renderItem={(item: FeatureDefinition) => (
-                  <List.Item
-                    actions={[
+              <div className="space-y-2">
+                {definitions.map((item: FeatureDefinition) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-3 bg-gray-50 rounded-lg"
+                  >
+                    <div className="flex items-center gap-3">
+                      <FileOutlined className="text-blue-500" />
+                      <div>
+                        <div className="font-medium">{item.name}</div>
+                        <div className="flex items-center gap-2 text-sm text-gray-500">
+                          {item.description && <span>{item.description}</span>}
+                          {item.data_type && <Tag className="text-xs">{item.data_type}</Tag>}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
                       <Button
-                        key="edit"
                         type="text"
                         icon={<EditOutlined />}
                         onClick={() => startEdit(item)}
-                      />,
+                      />
                       <Popconfirm
-                        key="delete"
                         title={`确定删除特征「${item.name}」吗？`}
                         onConfirm={() => handleDeleteDefinition(item.id, item.name)}
                       >
                         <Button type="text" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>,
-                    ]}
-                  >
-                    <List.Item.Meta
-                      avatar={<FileOutlined className="text-blue-500" />}
-                      title={item.name}
-                      description={
-                        <div className="flex items-center gap-2">
-                          {item.description && <span>{item.description}</span>}
-                          {item.data_type && <Tag>{item.data_type}</Tag>}
-                        </div>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
+                      </Popconfirm>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </Spin>
         </Card>
@@ -650,7 +649,7 @@ export default function FeatureManagePage() {
             filterOption={(inputValue, option) =>
               option.title.toLowerCase().includes(inputValue.toLowerCase())
             }
-            listStyle={{ width: 350, height: 400 }}
+            styles={{ section: { width: 350, height: 400 } }}
           />
         </div>
       </Modal>
