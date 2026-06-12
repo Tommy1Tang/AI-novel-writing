@@ -13,8 +13,9 @@ API 端点说明：
 - PUT    /groups/{group_id}/features     批量更新特征组的特征列表
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Body
 from typing import List
+import json
 
 from modules.common.database import get_session
 from modules.common.models import FeatureGroupFeature, FeatureDefinition
@@ -89,7 +90,7 @@ async def get_group_features(story_id: str, group_id: str):
                     "feature_name": feature.name,
                     "feature_description": feature.description,
                     "data_type": feature.data_type,
-                    "config": feature.config,
+                    "config": json.loads(feature.config) if feature.config else None,
                     "sort_order": binding.sort_order,
                 })
 
@@ -151,7 +152,7 @@ async def get_feature_groups(story_id: str, feature_id: str):
 
 
 @router.post("/bind")
-async def bind_feature_to_group(story_id: str, data: dict):
+async def bind_feature_to_group(story_id: str, data: dict = Body(...)):
     """
     绑定特征到特征组。
 
@@ -209,7 +210,7 @@ async def bind_feature_to_group(story_id: str, data: dict):
 
 
 @router.post("/bind-batch")
-async def bind_features_to_group_batch(story_id: str, data: dict):
+async def bind_features_to_group_batch(story_id: str, data: dict = Body(...)):
     """
     批量绑定特征到特征组。
 
@@ -282,7 +283,7 @@ async def bind_features_to_group_batch(story_id: str, data: dict):
 
 
 @router.delete("/unbind")
-async def unbind_feature_from_group(story_id: str, data: dict):
+async def unbind_feature_from_group(story_id: str, data: dict = Body(...)):
     """
     解绑特征和特征组。
 
@@ -326,7 +327,7 @@ async def unbind_feature_from_group(story_id: str, data: dict):
 
 
 @router.put("/groups/{group_id}/features")
-async def update_group_features(story_id: str, group_id: str, data: dict):
+async def update_group_features(story_id: str, group_id: str, data: dict = Body(...)):
     """
     批量更新特征组的特征列表。
 
