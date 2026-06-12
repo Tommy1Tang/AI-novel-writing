@@ -121,7 +121,7 @@ export default function FeatureManagePage() {
 
   // ── 绑定特征弹窗 ──
   const [showBindFeature, setShowBindFeature] = useState(false);
-  const [selectedFeatureIds, setSelectedFeatureIds] = useState<string[]>([]);
+  const [transferTargetKeys, setTransferTargetKeys] = useState<string[]>([]);
 
   // ── 编辑弹窗 ──
   const [editingItem, setEditingItem] = useState<FeatureDefinition | null>(null);
@@ -193,18 +193,11 @@ export default function FeatureManagePage() {
   // ── 绑定特征到组 ──
   const handleBindFeature = async () => {
     if (!storyId || !selectedGroupId) return;
-    if (selectedFeatureIds.length === 0) {
-      message.warning('请选择要绑定的特征');
-      return;
-    }
     try {
-      await updateGroupFeatures(storyId, selectedGroupId, [
-        ...currentGroupFeatures.map((f) => f.feature_id),
-        ...selectedFeatureIds,
-      ]);
+      await updateGroupFeatures(storyId, selectedGroupId, transferTargetKeys);
       message.success('特征绑定成功');
       setShowBindFeature(false);
-      setSelectedFeatureIds([]);
+      setTransferTargetKeys([]);
     } catch {
       message.error('绑定特征失败');
     }
@@ -626,30 +619,38 @@ export default function FeatureManagePage() {
         onOk={handleBindFeature}
         onCancel={() => {
           setShowBindFeature(false);
-          setSelectedFeatureIds([]);
+          setTransferTargetKeys([]);
         }}
-        okText="绑定"
+        okText="保存绑定"
         cancelText="取消"
-        width={600}
+        width={800}
       >
         <div className="space-y-4">
           <p className="text-gray-500">
-            选择要绑定到特征组「{selectedGroup?.name}」的特征：
+            从左侧选择要绑定到特征组「{selectedGroup?.name}」的特征，点击右箭头移动到右侧：
           </p>
-          <Select
-            mode="multiple"
-            placeholder="选择特征"
-            value={selectedFeatureIds}
-            onChange={(value) => setSelectedFeatureIds(value)}
-            className="w-full"
-            options={availableFeatures.map((f) => ({
-              label: f.name,
-              value: f.id,
+          <Transfer
+            dataSource={definitions.map((f) => ({
+              key: f.id,
+              title: f.name,
+              description: f.description || '',
             }))}
+            targetKeys={transferTargetKeys}
+            onChange={(targetKeys) => setTransferTargetKeys(targetKeys as string[])}
+            render={(item) => (
+              <div>
+                <div className="font-medium">{item.title}</div>
+                {item.description && (
+                  <div className="text-xs text-gray-400">{item.description}</div>
+                )}
+              </div>
+            )}
+            titles={['可选特征', '已绑定特征']}
             showSearch
-            filterOption={(input, option) =>
-              (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+            filterOption={(inputValue, option) =>
+              option.title.toLowerCase().includes(inputValue.toLowerCase())
             }
+            listStyle={{ width: 350, height: 400 }}
           />
         </div>
       </Modal>
