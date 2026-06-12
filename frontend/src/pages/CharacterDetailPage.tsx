@@ -86,6 +86,7 @@ export default function CharacterDetailPage() {
     relationshipsLoading,
     memories,
     memoriesLoading,
+    characters,
     fetchCurrentCharacter,
     fetchFeatures,
     updateFeatures,
@@ -98,9 +99,10 @@ export default function CharacterDetailPage() {
     updateMemory,
     deleteMemory,
     updateMemoryStatus,
+    fetchCharacters,
     clearCurrent,
   } = useCharacterStore();
-  const { currentStory, fetchStory, characters, fetchCharacters } = useStoryStore();
+  const { currentStory, fetchStory } = useStoryStore();
 
   // ── 特征编辑状态 ──
   const [editingFeatures, setEditingFeatures] = useState<Record<string, string>>({});
