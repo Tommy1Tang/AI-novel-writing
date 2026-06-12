@@ -39,7 +39,7 @@ import {
   FolderOutlined,
   FileOutlined,
   LinkOutlined,
-  UnlinkOutlined,
+  DisconnectOutlined,
 } from '@ant-design/icons';
 import { useFeatureStore } from '../stores/featureStore';
 import { useStoryStore } from '../stores/storyStore';
@@ -439,7 +439,7 @@ export default function FeatureManagePage() {
                               title="确定解绑此特征吗？"
                               onConfirm={() => handleUnbindFeature(item.feature_id)}
                             >
-                              <Button type="text" danger icon={<UnlinkOutlined />} />
+                              <Button type="text" danger icon={<DisconnectOutlined />} />
                             </Popconfirm>,
                           ]}
                         >
