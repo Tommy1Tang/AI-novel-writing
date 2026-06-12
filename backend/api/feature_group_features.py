@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Body
 from typing import List
 import json
 
-from modules.common.database import get_session
+from modules.common.database import get_session, init_story_db
 from modules.common.models import FeatureGroupFeature, FeatureDefinition
 from modules.common.utils import generate_id
 
@@ -58,6 +58,9 @@ async def get_group_features(story_id: str, group_id: str):
     Returns:
         list[dict]: 特征列表，包含特征定义信息
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     session = get_session(story_id)
     try:
         # 查询关联关系
@@ -111,6 +114,9 @@ async def get_feature_groups(story_id: str, feature_id: str):
     Returns:
         list[dict]: 特征组列表，包含特征组的详细信息
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     session = get_session(story_id)
     try:
         # 查询关联关系
@@ -169,6 +175,9 @@ async def bind_feature_to_group(story_id: str, data: dict = Body(...)):
     Raises:
         HTTPException 400: 必填字段缺失或绑定已存在
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     group_id = data.get("group_id")
     feature_id = data.get("feature_id")
 
@@ -227,6 +236,9 @@ async def bind_features_to_group_batch(story_id: str, data: dict = Body(...)):
             - skipped (int): 跳过数量（已存在）
             - errors (list): 错误列表
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     group_id = data.get("group_id")
     feature_ids = data.get("feature_ids", [])
 
@@ -296,6 +308,9 @@ async def unbind_feature_from_group(story_id: str, data: dict = Body(...)):
     Returns:
         dict: 删除确认信息
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     group_id = data.get("group_id")
     feature_id = data.get("feature_id")
 
@@ -346,6 +361,9 @@ async def update_group_features(story_id: str, group_id: str, data: dict = Body(
             - success (bool): 是否成功
             - count (int): 新的绑定数量
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     feature_ids = data.get("feature_ids", [])
 
     session = get_session(story_id)
@@ -392,6 +410,9 @@ async def clear_group_features(story_id: str, group_id: str):
     Returns:
         dict: 删除确认信息
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     session = get_session(story_id)
     try:
         count = session.query(FeatureGroupFeature).filter(
