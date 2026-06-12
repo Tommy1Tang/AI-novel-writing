@@ -36,9 +36,11 @@ D:\AI故事编写引擎\
 │   │   ├── characters.py      # 角色管理
 │   │   ├── events.py          # 事件管理
 │   │   ├── features.py        # 特征定义管理
+│   │   ├── feature_group_features.py  # 特征组-特征关联管理
 │   │   ├── foreshadows.py     # 伏笔管理
 │   │   ├── items.py           # 物品管理
 │   │   ├── locations.py       # 场景管理
+│   │   ├── memories.py        # 角色记忆管理
 │   │   ├── quests.py          # 任务管理
 │   │   ├── relationships.py   # 关系管理
 │   │   ├── settings_api.py    # 系统设置
@@ -46,7 +48,7 @@ D:\AI故事编写引擎\
 │   ├── modules/
 │   │   ├── common/            # 公共模块
 │   │   │   ├── database.py    # 数据库连接
-│   │   │   ├── models.py      # 数据模型（14张表）
+│   │   │   ├── models.py      # 数据模型（16张表）
 │   │   │   ├── utils.py       # 工具函数
 │   │   │   └── exceptions.py  # 自定义异常
 │   │   ├── llm/               # LLM 集成
@@ -70,6 +72,7 @@ D:\AI故事编写引擎\
 │   │   │   ├── characterApi.ts
 │   │   │   ├── chatApi.ts
 │   │   │   ├── eventApi.ts
+│   │   │   ├── featureApi.ts  # 特征管理 API
 │   │   │   ├── foreshadowApi.ts
 │   │   │   ├── itemApi.ts
 │   │   │   ├── locationApi.ts
@@ -77,6 +80,7 @@ D:\AI故事编写引擎\
 │   │   ├── stores/           # Zustand 状态管理
 │   │   │   ├── storyStore.ts
 │   │   │   ├── characterStore.ts
+│   │   │   ├── featureStore.ts  # 特征管理状态
 │   │   │   ├── chatStore.ts
 │   │   │   ├── eventStore.ts
 │   │   │   ├── foreshadowStore.ts
@@ -154,6 +158,7 @@ D:\AI故事编写引擎\
 | characters | 角色基础信息 |
 | feature_definitions | 特征定义 |
 | entity_features | 特征值 |
+| feature_group_features | 特征组-特征关联（多对多） |
 | locations | 场景 |
 | items | 物品 |
 | character_relationships | 角色关系 |
@@ -237,10 +242,27 @@ D:\AI故事编写引擎\
 
 ### 特征定义
 - `POST /api/stories/{id}/features/` — 创建特征定义
-- `GET /api/stories/{id}/features/` — 特征定义列表
+- `GET /api/stories/{id}/features/` — 特征定义列表（支持按类型筛选）
+- `GET /api/stories/{id}/features/groups/tree` — 获取特征组树形结构
 - `PUT /api/stories/{id}/features/{fid}` — 更新特征定义
 - `DELETE /api/stories/{id}/features/{fid}` — 删除特征定义
 - `POST /api/stories/{id}/features/import` — 批量导入
+
+### 特征组-特征关联
+- `GET /api/stories/{id}/feature-group-features/groups/{gid}/features` — 获取特征组下的特征
+- `GET /api/stories/{id}/feature-group-features/features/{fid}/groups` — 获取特征所属的特征组
+- `POST /api/stories/{id}/feature-group-features/bind` — 绑定特征到特征组
+- `POST /api/stories/{id}/feature-group-features/bind-batch` — 批量绑定
+- `DELETE /api/stories/{id}/feature-group-features/unbind` — 解绑特征
+- `PUT /api/stories/{id}/feature-group-features/groups/{gid}/features` — 更新特征组的特征列表
+- `DELETE /api/stories/{id}/feature-group-features/groups/{gid}/features` — 清空特征组
+
+### 角色记忆
+- `POST /api/stories/{id}/characters/{cid}/memories/` — 创建记忆
+- `GET /api/stories/{id}/characters/{cid}/memories/` — 记忆列表
+- `PUT /api/stories/{id}/characters/{cid}/memories/{mid}` — 更新记忆
+- `DELETE /api/stories/{id}/characters/{cid}/memories/{mid}` — 删除记忆
+- `PUT /api/stories/{id}/characters/{cid}/memories/{mid}/status` — 更新状态
 
 ### 系统设置
 - `GET /api/settings/api` — 获取 API 配置

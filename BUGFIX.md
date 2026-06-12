@@ -118,4 +118,43 @@
 
 ---
 
+### Bug #009
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 特征管理页面绑定特征时报错 500 Internal Server Error |
+| **错误原因** | FeatureGroupFeature 表是在新功能中添加的，但已有的故事数据库中没有这个表 |
+| **修复方案** | 在 feature_group_features.py 的每个 API 函数中添加 init_story_db(story_id) 调用，确保数据库表已创建 |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `backend/api/feature_group_features.py` |
+
+---
+
+### Bug #010
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 特征管理页面绑定特征时报错 400 Bad Request |
+| **错误原因** | 后端 API 的 data: dict 参数没有使用 Body(...) 装饰器，导致 FastAPI 无法正确解析请求体 |
+| **修复方案** | 为所有接收请求体的 API 添加 Body(...) 参数装饰器 |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `backend/api/feature_group_features.py` |
+
+---
+
+### Bug #011
+
+| 项目 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-12 |
+| **错误现象** | 特征管理页面报错 UnlinkOutlined 图标不存在 |
+| **错误原因** | @ant-design/icons 中没有 UnlinkOutlined 图标 |
+| **修复方案** | 替换为 DisconnectOutlined 图标 |
+| **修复时间** | 2026-06-12 |
+| **涉及文件** | `frontend/src/pages/FeatureManagePage.tsx` |
+
+---
+
 （后续 bug 记录请在此处追加）
