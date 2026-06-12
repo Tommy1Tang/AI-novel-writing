@@ -33,6 +33,7 @@ from api.events import router as events_router
 from api.foreshadows import router as foreshadows_router
 from api.quests import router as quests_router
 from api.memories import router as memories_router
+from api.feature_group_features import router as feature_group_features_router
 
 # 确保数据目录存在
 os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -72,6 +73,11 @@ app.include_router(
     memories_router,
     prefix="/api/stories/{story_id}/characters/{character_id}/memories",
     tags=["memories"]
+)
+app.include_router(
+    feature_group_features_router,
+    prefix="/api/stories/{story_id}/feature-group-features",
+    tags=["feature-group-features"]
 )
 
 # 系统设置（顶级路由）

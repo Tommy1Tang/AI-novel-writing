@@ -35,21 +35,31 @@ router = APIRouter()
 
 
 @router.get("/")
-async def list_features(story_id: str):
+async def list_features(story_id: str, definition_type: Optional[str] = None, applies_to: Optional[str] = None):
     """
     获取特征定义列表
 
     Args:
         story_id: 故事 ID
+        definition_type: 可选，按定义类型筛选（group/feature）
+        applies_to: 可选，按适用类型筛选（character/location/item）
 
     Returns:
         特征定义列表，按 sort_order 排序
     """
     session = get_session(story_id)
     try:
-        features = session.query(FeatureDefinition).filter(
+        query = session.query(FeatureDefinition).filter(
             FeatureDefinition.story_id == story_id
-        ).order_by(FeatureDefinition.sort_order).all()
+        )
+
+        if definition_type:
+            query = query.filter(FeatureDefinition.definition_type == definition_type)
+
+        if applies_to:
+            query = query.filter(FeatureDefinition.applies_to.contains(f'"{applies_to}"'))
+
+        features = query.order_by(FeatureDefinition.sort_order).all()
 
         return [
             {
@@ -65,6 +75,63 @@ async def list_features(story_id: str):
             }
             for f in features
         ]
+    finally:
+        session.close()
+
+
+@router.get("/groups/tree")
+async def get_feature_groups_tree(story_id: str, applies_to: Optional[str] = None):
+    """
+    获取特征组树形结构
+
+    Args:
+        story_id: 故事 ID
+        applies_to: 可选，按适用类型筛选（character/location/item）
+
+    Returns:
+        树形结构的特征组列表
+    """
+    session = get_session(story_id)
+    try:
+        # 获取所有特征组
+        query = session.query(FeatureDefinition).filter(
+            FeatureDefinition.story_id == story_id,
+            FeatureDefinition.definition_type == "group",
+        )
+
+        if applies_to:
+            query = query.filter(FeatureDefinition.applies_to.contains(f'"{applies_to}"'))
+
+        groups = query.order_by(FeatureDefinition.sort_order).all()
+
+        # 构建树形结构
+        group_list = [
+            {
+                "id": g.id,
+                "name": g.name,
+                "description": g.description,
+                "applies_to": json.loads(g.applies_to) if g.applies_to else [],
+                "parent_id": g.parent_id,
+                "sort_order": g.sort_order,
+            }
+            for g in groups
+        ]
+
+        # 构建映射
+        group_map = {g["id"]: g for g in group_list}
+
+        # 构建树
+        tree = []
+        for group in group_list:
+            if group["parent_id"] and group["parent_id"] in group_map:
+                parent = group_map[group["parent_id"]]
+                if "children" not in parent:
+                    parent["children"] = []
+                parent["children"].append(group)
+            else:
+                tree.append(group)
+
+        return tree
     finally:
         session.close()
 

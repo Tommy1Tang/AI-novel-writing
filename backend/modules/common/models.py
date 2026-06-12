@@ -25,7 +25,7 @@
 - JSON 字段：使用 Text 类型存储 JSON 字符串，应用层负责序列化/反序列化
 """
 
-from sqlalchemy import Column, String, Integer, Text, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, String, Integer, Text, Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.sql import func
 from modules.common.database import Base
 
@@ -187,8 +187,16 @@ class EntityFeature(Base):
     - entity_id: "林远的 UUID"
     - feature_path: "feature_age"
     - feature_value: "18"（JSON 格式存储）
+
+    性能优化：
+    - 在 (entity_type, entity_id) 上建立复合索引，加速实体特征查询
+    - 在 feature_path 上建立索引，加速特征值统计查询
     """
     __tablename__ = "entity_features"
+    __table_args__ = (
+        Index('idx_entity_lookup', 'entity_type', 'entity_id'),
+        Index('idx_feature_lookup', 'feature_path'),
+    )
 
     id = Column(String, primary_key=True)            # 特征值唯一标识（UUID）
     story_id = Column(String, nullable=False)         # 所属故事 ID
@@ -384,4 +392,36 @@ class LocationConnection(Base):
     travel_time = Column(Integer, default=1)          # 旅行时间（默认单位：天）
     conditions = Column(Text)                         # 通行条件（JSON 格式，如需要特定物品或任务完成）
     bidirectional = Column(Boolean, default=True)     # 是否双向连通
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class FeatureGroupFeature(Base):
+    """
+    特征组-特征关联表
+
+    存储特征组和特征之间的多对多关系。
+    一个特征可以同时属于多个特征组。
+
+    使用场景：
+    - 特征组「基础信息」包含特征：姓名、年龄、性别
+    - 特征组「外貌」包含特征：姓名、身高、发色
+    - 特征「姓名」同时属于「基础信息」和「外貌」两个组
+
+    性能优化：
+    - 在 group_id 上建立索引，加速查询特征组下的所有特征
+    - 在 feature_id 上建立索引，加速查询特征所属的所有特征组
+    - 在 (group_id, feature_id) 上建立唯一索引，防止重复绑定
+    """
+    __tablename__ = "feature_group_features"
+    __table_args__ = (
+        Index('idx_group_lookup', 'group_id'),
+        Index('idx_feature_group_lookup', 'feature_id'),
+        Index('idx_group_feature_unique', 'group_id', 'feature_id', unique=True),
+    )
+
+    id = Column(String, primary_key=True)            # 关联唯一标识（UUID）
+    story_id = Column(String, nullable=False)         # 所属故事 ID
+    group_id = Column(String, nullable=False)         # 特征组 ID（关联 FeatureDefinition.id）
+    feature_id = Column(String, nullable=False)       # 特征 ID（关联 FeatureDefinition.id）
+    sort_order = Column(Integer, default=0)           # 在组内的排序序号
     created_at = Column(DateTime, server_default=func.now())

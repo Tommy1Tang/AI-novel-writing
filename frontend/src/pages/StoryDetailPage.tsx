@@ -12,7 +12,7 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button, Card, Spin, Descriptions, Tabs } from 'antd';
-import { ArrowLeftOutlined, SettingOutlined, TeamOutlined, EnvironmentOutlined, BookOutlined, CrownOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, SettingOutlined, TeamOutlined, EnvironmentOutlined, BookOutlined, CrownOutlined, AppstoreOutlined } from '@ant-design/icons';
 import { useStoryStore } from '../stores/storyStore';
 
 /**
@@ -104,6 +104,21 @@ export default function StoryDetailPage() {
           <p className="text-gray-500 mt-2 mb-4">管理故事中的物品，包括物品创建、特征管理、持有者管理等。</p>
           <Button type="primary" onClick={() => navigate(`/stories/${storyId}/items`)}>
             进入物品管理
+          </Button>
+        </Card>
+      ),
+    },
+    {
+      key: 'features',
+      label: (
+        <span><AppstoreOutlined /> 特征管理</span>
+      ),
+      children: (
+        <Card>
+          <p>特征管理功能</p>
+          <p className="text-gray-500 mt-2 mb-4">管理故事中的特征定义和特征组，包括创建特征、创建特征组、绑定特征到特征组等。</p>
+          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/features`)}>
+            进入特征管理
           </Button>
         </Card>
       ),
