@@ -112,10 +112,10 @@ export function chatStream(
             }
             try {
               const data = JSON.parse(jsonStr);
-              if (data.content) {
+              if (data.type === 'content' && data.content) {
                 onChunk(data.content);  // 分发内容块
               }
-              if (data.done) {
+              if (data.type === 'done') {
                 onDone(data.conversation_id);
                 return;
               }
