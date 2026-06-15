@@ -14,7 +14,6 @@ import { create } from 'zustand';
 import {
   chatStream,
   chatConfirm,
-  chatRegenerate,
   type ChatMessage,
   type ExtractedInfo,
 } from '../api/chatApi';
@@ -129,19 +128,125 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const { storyId, conversationId } = get();
     if (!storyId || !conversationId) return;
 
-    set({ isGenerating: true, currentContent: '', error: null });
+    // 移除最后一条助手消息（如果存在）
+    set((state) => {
+      const messages = [...state.messages];
+      if (messages.length > 0 && messages[messages.length - 1].role === 'assistant') {
+        messages.pop();
+      }
+      return { messages, isGenerating: true, currentContent: '', error: null };
+    });
 
-    try {
-      await chatRegenerate(storyId, conversationId);
-      // After regeneration, the backend may return the new content
-      // For now, we'll clear and let the user try again
-      set({ isGenerating: false });
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : '重新生成失败',
-        isGenerating: false,
+    // 使用流式请求调用 regenerate
+    const controller = new AbortController();
+
+    fetch(`/api/stories/${storyId}/chat/regenerate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversation_id: conversationId }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error('Response body is not readable');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('data: ')) {
+              const jsonStr = trimmed.slice(6);
+              if (jsonStr === '[DONE]') {
+                const { currentContent } = get();
+                const assistantMessage: ChatMessage = {
+                  role: 'assistant',
+                  content: currentContent,
+                  timestamp: new Date().toISOString(),
+                };
+                set((state) => ({
+                  messages: [...state.messages, assistantMessage],
+                  currentContent: '',
+                  isGenerating: false,
+                  abortController: null,
+                }));
+                return;
+              }
+              try {
+                const data = JSON.parse(jsonStr);
+                if (data.content) {
+                  set((state) => ({
+                    currentContent: state.currentContent + data.content,
+                  }));
+                }
+                if (data.done) {
+                  const { currentContent } = get();
+                  const assistantMessage: ChatMessage = {
+                    role: 'assistant',
+                    content: currentContent,
+                    timestamp: new Date().toISOString(),
+                  };
+                  set((state) => ({
+                    messages: [...state.messages, assistantMessage],
+                    currentContent: '',
+                    isGenerating: false,
+                    abortController: null,
+                  }));
+                  return;
+                }
+                if (data.type === 'error') {
+                  throw new Error(data.message);
+                }
+              } catch {
+                // Skip invalid JSON
+              }
+            }
+          }
+        }
+
+        // Stream ended
+        const { currentContent } = get();
+        if (currentContent) {
+          const assistantMessage: ChatMessage = {
+            role: 'assistant',
+            content: currentContent,
+            timestamp: new Date().toISOString(),
+          };
+          set((state) => ({
+            messages: [...state.messages, assistantMessage],
+            currentContent: '',
+            isGenerating: false,
+            abortController: null,
+          }));
+        } else {
+          set({ isGenerating: false, abortController: null });
+        }
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          set({
+            error: error.message || '重新生成失败',
+            isGenerating: false,
+            abortController: null,
+          });
+        }
       });
-    }
+
+    set({ abortController: controller });
   },
 
   confirmSave: async () => {
