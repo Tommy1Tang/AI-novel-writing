@@ -9,7 +9,7 @@
  * - 按类型筛选（角色/场景/物品）
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -40,6 +40,8 @@ import {
   FileOutlined,
   LinkOutlined,
   DisconnectOutlined,
+  ImportOutlined,
+  DownloadOutlined,
 } from '@ant-design/icons';
 import { useFeatureStore } from '../stores/featureStore';
 import { useStoryStore } from '../stores/storyStore';
@@ -88,6 +90,7 @@ export default function FeatureManagePage() {
     createDefinition,
     updateDefinition,
     deleteDefinition,
+    importDefinitions,
     bindFeature,
     unbindFeature,
     updateGroupFeatures,
@@ -125,6 +128,10 @@ export default function FeatureManagePage() {
 
   // ── 编辑弹窗 ──
   const [editingItem, setEditingItem] = useState<FeatureDefinition | null>(null);
+
+  // ── 批量导入状态 ──
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
 
@@ -228,6 +235,70 @@ export default function FeatureManagePage() {
     }
   };
 
+  // ── 批量导入 ──
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !storyId) return;
+    setImporting(true);
+    try {
+      const result = await importDefinitions(storyId, file);
+      message.success(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
+    } catch {
+      message.error('导入失败，请检查文件格式');
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  // ── 下载特征导入模板 ──
+  const handleDownloadFeatureTemplate = () => {
+    const template = {
+      feature_definitions: [
+        {
+          id: "group_basic",
+          name: "基础信息",
+          definition_type: "group",
+          parent_id: null,
+          description: "角色基础信息",
+          applies_to: ["character"],
+          data_type: null,
+          config: null,
+          sort_order: 0
+        },
+        {
+          id: "feature_name",
+          name: "姓名",
+          definition_type: "feature",
+          parent_id: null,
+          description: "角色姓名",
+          applies_to: [],
+          data_type: "text",
+          config: null,
+          sort_order: 0
+        },
+        {
+          id: "feature_age",
+          name: "年龄",
+          definition_type: "feature",
+          parent_id: null,
+          description: "角色年龄",
+          applies_to: [],
+          data_type: "number",
+          config: null,
+          sort_order: 1
+        }
+      ]
+    };
+    const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '特征导入模板.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // ── 开始编辑 ──
   const startEdit = (item: FeatureDefinition) => {
     setEditingItem(item);
@@ -315,6 +386,26 @@ export default function FeatureManagePage() {
               className="w-32"
             />
             <div className="flex gap-2 ml-auto">
+              <Button
+                icon={<DownloadOutlined />}
+                onClick={handleDownloadFeatureTemplate}
+              >
+                下载模板
+              </Button>
+              <input
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={handleImport}
+                ref={fileInputRef}
+              />
+              <Button
+                icon={<ImportOutlined />}
+                loading={importing}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                批量导入
+              </Button>
               <Button
                 icon={<PlusOutlined />}
                 onClick={() => {

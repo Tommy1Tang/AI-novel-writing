@@ -13,6 +13,7 @@ import {
   PlusOutlined,
   DeleteOutlined,
   ImportOutlined,
+  DownloadOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { useCharacterStore } from '../stores/characterStore';
@@ -126,6 +127,41 @@ export default function CharacterListPage() {
     }
   };
 
+  // ── 下载角色导入模板 ──
+  const handleDownloadTemplate = () => {
+    const template = {
+      characters: [
+        {
+          name: "林远",
+          character_type: "protagonist",
+          description: "一个普通的山村少年，性格坚毅",
+          features: {
+            "feature_name": "林远",
+            "feature_age": 18,
+            "feature_gender": "男"
+          }
+        },
+        {
+          name: "清虚道人",
+          character_type: "npc",
+          description: "青云宗长老，修为高深",
+          features: {
+            "feature_name": "清虚道人",
+            "feature_age": 200,
+            "feature_gender": "男"
+          }
+        }
+      ]
+    };
+    const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '角色导入模板.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* ── 顶部栏 ── */}
@@ -150,6 +186,12 @@ export default function CharacterListPage() {
         <div className="flex items-center justify-between mb-6">
           <span className="text-gray-500">共 {characters.length} 个角色</span>
           <div className="flex gap-2">
+            <Button
+              icon={<DownloadOutlined />}
+              onClick={handleDownloadTemplate}
+            >
+              下载模板
+            </Button>
             <input
               ref={fileInputRef}
               type="file"

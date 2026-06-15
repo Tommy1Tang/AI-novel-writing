@@ -119,6 +119,14 @@ export const featureApi = {
   deleteDefinition: (storyId: string, featureId: string) =>
     api.delete(`${FEATURES_BASE(storyId)}/${featureId}`).then((r) => r.data),
 
+  /**
+   * 批量导入特征定义
+   * @param storyId 故事 ID
+   * @param data 特征定义数据
+   */
+  importDefinitions: (storyId: string, data: { feature_definitions: FeatureDefinition[] }) =>
+    api.post<{ success: boolean; imported: number; errors: any[] }>(`${FEATURES_BASE(storyId)}/import`, data).then((r) => r.data),
+
   // ─── 特征组-特征关联管理 ─────────────────────────────────
 
   /**

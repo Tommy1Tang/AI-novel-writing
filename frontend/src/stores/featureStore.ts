@@ -49,6 +49,7 @@ interface FeatureStore {
 
   updateDefinition: (storyId: string, featureId: string, data: Partial<FeatureDefinition>) => Promise<void>;
   deleteDefinition: (storyId: string, featureId: string) => Promise<void>;
+  importDefinitions: (storyId: string, file: File) => Promise<{ imported: number; skipped: number }>;
 
   bindFeature: (storyId: string, groupId: string, featureId: string) => Promise<void>;
   bindFeaturesBatch: (storyId: string, groupId: string, featureIds: string[]) => Promise<void>;
@@ -131,6 +132,16 @@ export const useFeatureStore = create<FeatureStore>((set, get) => ({
     set((state) => ({
       definitions: state.definitions.filter((d) => d.id !== featureId),
     }));
+  },
+
+  importDefinitions: async (storyId, file) => {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    const result = await featureApi.importDefinitions(storyId, data);
+    // 导入后刷新列表
+    const { fetchDefinitions } = get();
+    await fetchDefinitions(storyId);
+    return { imported: result.imported, skipped: result.errors?.length || 0 };
   },
 
   bindFeature: async (storyId, groupId, featureId) => {
