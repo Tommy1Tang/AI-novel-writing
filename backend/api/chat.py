@@ -66,12 +66,12 @@ class ConfirmRequest(BaseModel):
     用户确认保存章节时，可以选择是否创建从章节中提取的新实体。
 
     Attributes:
-        chapter_id: 章节 ID
+        content: 章节内容
         confirm_characters: 是否确认创建新角色
         confirm_locations: 是否确认创建新场景
         confirm_items: 是否确认创建新物品
     """
-    chapter_id: str = Field(..., description="章节ID")
+    content: str = Field(..., description="章节内容")
     confirm_characters: bool = Field(True, description="确认创建新角色")
     confirm_locations: bool = Field(True, description="确认创建新场景")
     confirm_items: bool = Field(True, description="确认创建新物品")
@@ -599,44 +599,18 @@ async def story_chat(story_id: str, request: ChatRequest):
                     yield f"data: {json.dumps({'type': 'error', 'message': chunk['message']})}\n\n"
                     return
 
-            # 保存章节（草稿状态）
-            session = get_session(story_id)
-            try:
-                chapter_number = get_next_chapter_number(session, story_id)
+            # 更新对话历史
+            _conversation_contexts[conversation_id].append({
+                "role": "user",
+                "content": request.message
+            })
+            _conversation_contexts[conversation_id].append({
+                "role": "assistant",
+                "content": full_content
+            })
 
-                # 从内容中解析标题（以 # 开头的行为标题）
-                title = f"第{chapter_number}章"
-                if full_content.startswith("# "):
-                    lines = full_content.split("\n", 1)
-                    title = lines[0].replace("# ", "").strip()
-                    full_content = lines[1].strip() if len(lines) > 1 else ""
-
-                chapter = Chapter(
-                    id=generate_id(),
-                    story_id=story_id,
-                    chapter_number=chapter_number,
-                    title=title,
-                    content=full_content,
-                    status="draft",  # 草稿状态，等待用户确认
-                    word_count=len(full_content)
-                )
-                session.add(chapter)
-                session.commit()
-
-                # 更新对话历史
-                _conversation_contexts[conversation_id].append({
-                    "role": "user",
-                    "content": request.message
-                })
-                _conversation_contexts[conversation_id].append({
-                    "role": "assistant",
-                    "content": full_content
-                })
-
-                # 发送完成事件
-                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count, 'conversation_id': conversation_id})}\n\n"
-            finally:
-                session.close()
+            # 发送完成事件（不创建章节，等待用户确认）
+            yield f"data: {json.dumps({'type': 'done', 'word_count': len(full_content), 'conversation_id': conversation_id})}\n\n"
 
         except Exception as e:
             logger.error(f"Chat generation failed: {e}")
@@ -659,7 +633,7 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
     确认保存章节
 
     处理流程：
-    1. 验证章节存在且为草稿状态
+    1. 创建章节
     2. 调用 LLM 从章节内容中提取新实体
     3. 根据用户确认创建新角色、场景、物品
     4. 更新章节摘要和状态为「已保存」
@@ -673,17 +647,26 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
     """
     session = get_session(story_id)
     try:
-        # 获取章节
-        chapter = session.query(Chapter).filter(
-            Chapter.id == request.chapter_id,
-            Chapter.story_id == story_id
-        ).first()
+        # 从内容中解析标题
+        content = request.content
+        title = f"第{get_next_chapter_number(session, story_id)}章"
+        if content.startswith("# "):
+            lines = content.split("\n", 1)
+            title = lines[0].replace("# ", "").strip()
+            content = lines[1].strip() if len(lines) > 1 else ""
 
-        if not chapter:
-            raise HTTPException(status_code=404, detail="Chapter not found")
-
-        if chapter.status != "draft":
-            raise HTTPException(status_code=400, detail="Chapter is not in draft status")
+        # 创建章节
+        chapter = Chapter(
+            id=generate_id(),
+            story_id=story_id,
+            chapter_number=get_next_chapter_number(session, story_id),
+            title=title,
+            content=content,
+            status="saved",
+            word_count=len(content)
+        )
+        session.add(chapter)
+        session.commit()
 
         # 构建上下文用于实体提取
         context = await build_writing_context(story_id)
@@ -716,10 +699,7 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         # 更新章节摘要
         if extraction_result.get("chapter_summary"):
             chapter.summary = extraction_result["chapter_summary"]
-
-        # 更新章节状态
-        chapter.status = "saved"
-        session.commit()
+            session.commit()
 
         return {
             "success": True,
@@ -802,37 +782,12 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
                     yield f"data: {json.dumps({'type': 'error', 'message': chunk['message']})}\n\n"
                     return
 
-            # 保存新章节（草稿状态）
-            session = get_session(story_id)
-            try:
-                chapter_number = get_next_chapter_number(session, story_id)
+            # 更新对话历史
+            history.append({"role": "user", "content": last_user_message})
+            history.append({"role": "assistant", "content": full_content})
 
-                # 解析标题
-                title = f"第{chapter_number}章"
-                if full_content.startswith("# "):
-                    lines = full_content.split("\n", 1)
-                    title = lines[0].replace("# ", "").strip()
-                    full_content = lines[1].strip() if len(lines) > 1 else ""
-
-                chapter = Chapter(
-                    id=generate_id(),
-                    story_id=story_id,
-                    chapter_number=chapter_number,
-                    title=title,
-                    content=full_content,
-                    status="draft",
-                    word_count=len(full_content)
-                )
-                session.add(chapter)
-                session.commit()
-
-                # 更新对话历史
-                history.append({"role": "user", "content": last_user_message})
-                history.append({"role": "assistant", "content": full_content})
-
-                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count})}\n\n"
-            finally:
-                session.close()
+            # 发送完成事件（不创建章节，等待用户确认）
+            yield f"data: {json.dumps({'type': 'done', 'word_count': len(full_content), 'conversation_id': conversation_id})}\n\n"
 
         except Exception as e:
             logger.error(f"Regeneration failed: {e}")

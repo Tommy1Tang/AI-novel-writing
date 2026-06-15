@@ -21,6 +21,7 @@ import {
 interface ChatStore {
   messages: ChatMessage[];
   currentContent: string;
+  generatedContent: string | null;
   isGenerating: boolean;
   extractedInfo: ExtractedInfo | null;
   error: string | null;
@@ -40,6 +41,7 @@ interface ChatStore {
 export const useChatStore = create<ChatStore>((set, get) => ({
   messages: [],
   currentContent: '',
+  generatedContent: null,
   isGenerating: false,
   extractedInfo: null,
   error: null,
@@ -49,7 +51,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   abortController: null,
 
   setStoryId: (id: string) => {
-    set({ storyId: id, conversationId: null, chapterId: null, messages: [], currentContent: '', extractedInfo: null, error: null });
+    set({ storyId: id, conversationId: null, chapterId: null, generatedContent: null, messages: [], currentContent: '', extractedInfo: null, error: null });
   },
 
   sendMessage: (message: string) => {
@@ -87,6 +89,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         set((state) => ({
           messages: [...state.messages, assistantMessage],
           currentContent: '',
+          generatedContent: currentContent,
           isGenerating: false,
           abortController: null,
           conversationId: conversationId || state.conversationId,
@@ -255,13 +258,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   confirmSave: async () => {
-    const { storyId, chapterId } = get();
-    if (!storyId || !chapterId) return;
+    const { storyId, generatedContent } = get();
+    if (!storyId || !generatedContent) return;
 
     set({ isGenerating: true, error: null });
 
     try {
-      const result = await chatConfirm(storyId, chapterId);
+      const result = await chatConfirm(storyId, generatedContent);
       if (result.success) {
         set({ extractedInfo: result.extracted_info, isGenerating: false });
       } else {

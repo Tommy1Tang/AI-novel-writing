@@ -146,16 +146,16 @@ export function chatStream(
  * 新出现的角色、场景、物品等结构化信息。
  *
  * @param storyId 故事 ID
- * @param chapterId 章节 ID
+ * @param content 章节内容
  * @returns 保存结果及提取的结构化信息
  */
 export async function chatConfirm(
   storyId: string,
-  chapterId: string,
+  content: string,
 ): Promise<ChatConfirmResponse> {
   const response = await api.post<ChatConfirmResponse>(
     `/stories/${storyId}/chat/confirm`,
-    { chapter_id: chapterId, confirm_characters: true, confirm_locations: true, confirm_items: true },
+    { content: content, confirm_characters: true, confirm_locations: true, confirm_items: true },
   );
   return response.data;
 }
