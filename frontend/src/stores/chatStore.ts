@@ -188,12 +188,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
               }
               try {
                 const data = JSON.parse(jsonStr);
-                if (data.content) {
+                if (data.type === 'content' && data.content) {
                   set((state) => ({
                     currentContent: state.currentContent + data.content,
                   }));
                 }
-                if (data.done) {
+                if (data.type === 'done') {
                   const { currentContent } = get();
                   const assistantMessage: ChatMessage = {
                     role: 'assistant',
