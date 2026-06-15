@@ -776,10 +776,8 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     if not last_user_message:
         raise HTTPException(status_code=400, detail="No user message found")
 
-    # 移除最后的对话轮次（用户消息 + 助手回复）
+    # 只移除助手回复，保留用户消息
     while history and history[-1]["role"] == "assistant":
-        history.pop()
-    if history and history[-1]["role"] == "user":
         history.pop()
 
     # 构建上下文
