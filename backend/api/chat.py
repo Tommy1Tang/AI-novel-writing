@@ -757,15 +757,6 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     Returns:
         StreamingResponse（SSE 流）
     """
-    # 验证故事存在
-    session = get_session(story_id)
-    try:
-        story = session.query(Story).filter(Story.id == story_id).first()
-        if not story:
-            raise HTTPException(status_code=404, detail="Story not found")
-    finally:
-        session.close()
-
     # 获取对话历史
     conversation_id = request.conversation_id
     if conversation_id not in _conversation_contexts:
