@@ -63,7 +63,7 @@ export function chatStream(
   storyId: string,
   message: string,
   onChunk: (text: string) => void,
-  onDone: () => void,
+  onDone: (conversationId?: string) => void,
   onError: (error: Error) => void,
 ): AbortController {
   const controller = new AbortController();
@@ -116,7 +116,7 @@ export function chatStream(
                 onChunk(data.content);  // 分发内容块
               }
               if (data.done) {
-                onDone();
+                onDone(data.conversation_id);
                 return;
               }
             } catch {
@@ -166,13 +166,16 @@ export async function chatConfirm(
  * 当对 AI 生成的章节不满意时调用，AI 会基于相同的上下文重新生成。
  *
  * @param storyId 故事 ID
+ * @param conversationId 对话 ID
  * @returns 重新生成的结果
  */
 export async function chatRegenerate(
   storyId: string,
+  conversationId: string,
 ): Promise<ChatRegenerateResponse> {
   const response = await api.post<ChatRegenerateResponse>(
     `/stories/${storyId}/chat/regenerate`,
+    { conversation_id: conversationId },
   );
   return response.data;
 }

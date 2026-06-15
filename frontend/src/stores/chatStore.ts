@@ -26,6 +26,7 @@ interface ChatStore {
   extractedInfo: ExtractedInfo | null;
   error: string | null;
   storyId: string | null;
+  conversationId: string | null;
   abortController: AbortController | null;
 
   setStoryId: (id: string) => void;
@@ -43,10 +44,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   extractedInfo: null,
   error: null,
   storyId: null,
+  conversationId: null,
   abortController: null,
 
   setStoryId: (id: string) => {
-    set({ storyId: id, messages: [], currentContent: '', extractedInfo: null, error: null });
+    set({ storyId: id, conversationId: null, messages: [], currentContent: '', extractedInfo: null, error: null });
   },
 
   sendMessage: (message: string) => {
@@ -74,7 +76,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           currentContent: state.currentContent + chunk,
         }));
       },
-      () => {
+      (conversationId) => {
         const { currentContent } = get();
         const assistantMessage: ChatMessage = {
           role: 'assistant',
@@ -86,6 +88,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           currentContent: '',
           isGenerating: false,
           abortController: null,
+          conversationId: conversationId || state.conversationId,
         }));
       },
       (error) => {
@@ -123,13 +126,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   regenerate: async () => {
-    const { storyId } = get();
-    if (!storyId) return;
+    const { storyId, conversationId } = get();
+    if (!storyId || !conversationId) return;
 
     set({ isGenerating: true, currentContent: '', error: null });
 
     try {
-      await chatRegenerate(storyId);
+      await chatRegenerate(storyId, conversationId);
       // After regeneration, the backend may return the new content
       // For now, we'll clear and let the user try again
       set({ isGenerating: false });

@@ -634,7 +634,7 @@ async def story_chat(story_id: str, request: ChatRequest):
                 })
 
                 # 发送完成事件
-                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'chapter_id': chapter.id, 'word_count': chapter.word_count, 'conversation_id': conversation_id})}\n\n"
             finally:
                 session.close()
 
