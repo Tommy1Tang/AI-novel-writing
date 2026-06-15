@@ -26,6 +26,7 @@ interface ChatStore {
   error: string | null;
   storyId: string | null;
   conversationId: string | null;
+  chapterId: string | null;
   abortController: AbortController | null;
 
   setStoryId: (id: string) => void;
@@ -44,10 +45,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   error: null,
   storyId: null,
   conversationId: null,
+  chapterId: null,
   abortController: null,
 
   setStoryId: (id: string) => {
-    set({ storyId: id, conversationId: null, messages: [], currentContent: '', extractedInfo: null, error: null });
+    set({ storyId: id, conversationId: null, chapterId: null, messages: [], currentContent: '', extractedInfo: null, error: null });
   },
 
   sendMessage: (message: string) => {
@@ -75,7 +77,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           currentContent: state.currentContent + chunk,
         }));
       },
-      (conversationId) => {
+      (conversationId, chapterId) => {
         const { currentContent } = get();
         const assistantMessage: ChatMessage = {
           role: 'assistant',
@@ -88,6 +90,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           isGenerating: false,
           abortController: null,
           conversationId: conversationId || state.conversationId,
+          chapterId: chapterId || state.chapterId,
         }));
       },
       (error) => {
@@ -205,6 +208,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
                     currentContent: '',
                     isGenerating: false,
                     abortController: null,
+                    chapterId: data.chapter_id || state.chapterId,
+                    conversationId: data.conversation_id || state.conversationId,
                   }));
                   return;
                 }
@@ -250,17 +255,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   confirmSave: async () => {
-    const { storyId, messages } = get();
-    if (!storyId || messages.length === 0) return;
-
-    // Get the last assistant message content
-    const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-    if (!lastAssistant) return;
+    const { storyId, chapterId } = get();
+    if (!storyId || !chapterId) return;
 
     set({ isGenerating: true, error: null });
 
     try {
-      const result = await chatConfirm(storyId, lastAssistant.content);
+      const result = await chatConfirm(storyId, chapterId);
       if (result.success) {
         set({ extractedInfo: result.extracted_info, isGenerating: false });
       } else {

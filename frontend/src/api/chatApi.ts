@@ -63,7 +63,7 @@ export function chatStream(
   storyId: string,
   message: string,
   onChunk: (text: string) => void,
-  onDone: (conversationId?: string) => void,
+  onDone: (conversationId?: string, chapterId?: string) => void,
   onError: (error: Error) => void,
 ): AbortController {
   const controller = new AbortController();
@@ -116,7 +116,7 @@ export function chatStream(
                 onChunk(data.content);  // 分发内容块
               }
               if (data.type === 'done') {
-                onDone(data.conversation_id);
+                onDone(data.conversation_id, data.chapter_id);
                 return;
               }
             } catch {
@@ -146,16 +146,16 @@ export function chatStream(
  * 新出现的角色、场景、物品等结构化信息。
  *
  * @param storyId 故事 ID
- * @param content 要确认保存的章节文本内容
+ * @param chapterId 章节 ID
  * @returns 保存结果及提取的结构化信息
  */
 export async function chatConfirm(
   storyId: string,
-  content: string,
+  chapterId: string,
 ): Promise<ChatConfirmResponse> {
   const response = await api.post<ChatConfirmResponse>(
     `/stories/${storyId}/chat/confirm`,
-    { content },
+    { chapter_id: chapterId, confirm_characters: true, confirm_locations: true, confirm_items: true },
   );
   return response.data;
 }
