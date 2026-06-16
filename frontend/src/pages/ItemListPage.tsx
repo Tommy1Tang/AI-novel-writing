@@ -1,21 +1,19 @@
 /**
  * 物品列表页面
  *
- * 管理故事中的物品，使用表格布局展示。
+ * 管理故事中的物品，使用卡片网格布局展示。
  * 支持按类型筛选、创建新物品、删除物品等功能。
  * 物品可被角色或场景持有。
+ *
+ * 设计特点：
+ * - 使用新的设计系统，统一视觉风格
+ * - 温暖的橙色主色调，体现人文创作感
+ * - 卡片式布局，清晰的信息层次
+ * - 微交互动画，提升用户体验
  */
 
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Input, Modal, Select, Table, message, Tag } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import {
-  ArrowLeftOutlined,
-  PlusOutlined,
-  DeleteOutlined,
-  CrownOutlined,
-} from '@ant-design/icons';
 import { useItemStore } from '../stores/itemStore';
 import type { Item } from '../api/itemApi';
 
@@ -29,12 +27,21 @@ const ITEM_TYPE_OPTIONS = [
 ];
 
 const TYPE_COLOR_MAP: Record<string, string> = {
-  weapon: 'red',
-  armor: 'blue',
-  consumable: 'green',
-  quest: 'gold',
-  material: 'orange',
-  other: 'default',
+  weapon: 'var(--color-error)',
+  armor: 'var(--color-info)',
+  consumable: 'var(--color-success)',
+  quest: 'var(--color-warning)',
+  material: 'var(--color-accent)',
+  other: 'var(--color-gray-500)',
+};
+
+const TYPE_BG_MAP: Record<string, string> = {
+  weapon: 'rgba(196, 90, 58, 0.1)',
+  armor: 'rgba(106, 155, 204, 0.1)',
+  consumable: 'rgba(120, 140, 93, 0.1)',
+  quest: 'rgba(217, 119, 87, 0.1)',
+  material: 'rgba(176, 122, 172, 0.1)',
+  other: 'var(--color-gray-100)',
 };
 
 const TYPE_LABEL_MAP: Record<string, string> = {
@@ -58,12 +65,15 @@ export default function ItemListPage() {
   const { items, loading, storyName, fetchItems, fetchStoryName, createItem, deleteItem } =
     useItemStore();
 
-  // ── 创建表单状态 ──
+  // 创建表单状态
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<string>('other');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // 筛选状态
+  const [filterType, setFilterType] = useState<string>('all');
 
   useEffect(() => {
     if (storyId) {
@@ -72,10 +82,9 @@ export default function ItemListPage() {
     }
   }, [storyId, fetchStoryName, fetchItems]);
 
-  // ── 创建物品 ──
+  // 创建物品
   const handleCreate = async () => {
     if (!newName.trim()) {
-      message.warning('请输入物品名称');
       return;
     }
     setCreating(true);
@@ -85,11 +94,10 @@ export default function ItemListPage() {
         type: newType,
         description: newDesc.trim() || undefined,
       });
-      message.success('物品创建成功');
       setCreateModalOpen(false);
       resetForm();
     } catch {
-      message.error('创建失败');
+      console.error('创建失败');
     } finally {
       setCreating(false);
     }
@@ -101,187 +109,534 @@ export default function ItemListPage() {
     setNewDesc('');
   };
 
-  // ── 删除物品 ──
+  // 删除物品
   const handleDelete = async (itemId: string, name: string) => {
-    Modal.confirm({
-      title: '确认删除',
-      content: `确定要删除物品「${name}」吗？此操作不可恢复。`,
-      onOk: async () => {
-        try {
-          await deleteItem(storyId!, itemId);
-          message.success('已删除');
-        } catch {
-          message.error('删除失败');
-        }
-      },
-    });
+    if (window.confirm(`确定要删除物品「${name}」吗？此操作不可恢复。`)) {
+      try {
+        await deleteItem(storyId!, itemId);
+      } catch {
+        console.error('删除失败');
+      }
+    }
   };
 
-  // ── 表格列定义 ──
-  const columns: ColumnsType<Item> = [
-    {
-      title: '物品名称',
-      dataIndex: 'name',
-      key: 'name',
-      render: (name: string) => (
-        <span className="font-medium">{name}</span>
-      ),
-    },
-    {
-      title: '类型',
-      dataIndex: 'type',
-      key: 'type',
-      width: 120,
-      render: (type: string | null) =>
-        type ? (
-          <Tag color={TYPE_COLOR_MAP[type] || 'default'}>
-            {TYPE_LABEL_MAP[type] || type}
-          </Tag>
-        ) : (
-          <span className="text-gray-300">未设置</span>
-        ),
-    },
-    {
-      title: '持有者',
-      key: 'holder',
-      width: 150,
-      render: (_: unknown, record: Item) =>
-        record.holder_id ? (
-          <span className="text-blue-600">
-            {HOLDER_TYPE_LABEL[record.holder_type || ''] || record.holder_type}
-          </span>
-        ) : (
-          <span className="text-gray-300">无</span>
-        ),
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'created_at',
-      key: 'created_at',
-      width: 180,
-      render: (val: string | null) =>
-        val ? new Date(val).toLocaleString('zh-CN') : '-',
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 160,
-      render: (_: unknown, record: Item) => (
-        <div className="flex gap-1">
-          <Button
-            type="link"
-            size="small"
-            onClick={() => navigate(`/stories/${storyId}/items/${record.id}`)}
-          >
-            查看
-          </Button>
-          <Button
-            type="link"
-            size="small"
-            danger
-            icon={<DeleteOutlined />}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDelete(record.id, record.name);
-            }}
-          >
-            删除
-          </Button>
-        </div>
-      ),
-    },
-  ];
+  // 筛选物品
+  const filteredItems = filterType === 'all' 
+    ? items 
+    : items.filter(item => item.type === filterType);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* ── 顶部栏 ── */}
-      <div className="bg-white shadow-sm">
-        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Button
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate(`/stories/${storyId}`)}
-          >
-            返回
-          </Button>
-          <h1 className="text-xl font-bold">
-            <CrownOutlined className="mr-2" />
-            物品管理 — {storyName || '加载中...'}
-          </h1>
-        </div>
-      </div>
-
-      {/* ── 主内容区 ── */}
-      <div className="max-w-6xl mx-auto px-6 py-6">
-        {/* ── 操作栏 ── */}
-        <div className="flex items-center justify-between mb-6">
-          <span className="text-gray-500">共 {items.length} 个物品</span>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setCreateModalOpen(true)}
-          >
-            创建物品
-          </Button>
-        </div>
-
-        {/* ── 物品表格 ── */}
-        <Table
-          columns={columns}
-          dataSource={items}
-          rowKey="id"
-          loading={loading}
-          pagination={items.length > 10 ? { pageSize: 10 } : false}
-          onRow={(record) => ({
-            onClick: () => navigate(`/stories/${storyId}/items/${record.id}`),
-            style: { cursor: 'pointer' },
-          })}
-          locale={{ emptyText: '暂无物品，点击上方按钮创建' }}
-        />
-      </div>
-
-      {/* ── 创建物品弹窗 ── */}
-      <Modal
-        title="创建新物品"
-        open={createModalOpen}
-        onOk={handleCreate}
-        onCancel={() => {
-          setCreateModalOpen(false);
-          resetForm();
+    <div 
+      className="min-h-screen"
+      style={{ backgroundColor: 'var(--color-bg-secondary)' }}
+    >
+      {/* 顶部栏 */}
+      <header 
+        className="sticky top-0 z-10 backdrop-blur-md"
+        style={{ 
+          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          borderBottom: '1px solid var(--color-border)',
+          boxShadow: 'var(--shadow-sm)'
         }}
-        confirmLoading={creating}
-        okText="创建"
-        cancelText="取消"
       >
-        <div className="flex flex-col gap-4 py-2">
-          <div>
-            <label className="block mb-1 font-medium">物品名称 *</label>
-            <Input
-              placeholder="请输入物品名称"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onPressEnter={handleCreate}
-            />
-          </div>
-          <div>
-            <label className="block mb-1 font-medium">物品类型</label>
-            <Select
-              className="w-full"
-              options={ITEM_TYPE_OPTIONS}
-              value={newType}
-              onChange={(v) => setNewType(v)}
-            />
-          </div>
-          <div>
-            <label className="block mb-1 font-medium">物品描述</label>
-            <Input.TextArea
-              placeholder="请输入物品描述（选填）"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              rows={3}
-            />
+        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
+          <button
+            onClick={() => navigate(`/stories/${storyId}`)}
+            className="btn btn-ghost btn-sm"
+            style={{ 
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-1)',
+              color: 'var(--color-text-secondary)'
+            }}
+          >
+            <svg 
+              className="w-5 h-5" 
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                strokeWidth={2} 
+                d="M10 19l-7-7m0 0l7-7m-7 7h18"
+              />
+            </svg>
+            返回
+          </button>
+          <div 
+            className="flex-1 min-w-0"
+            style={{ 
+              paddingLeft: 'var(--space-4)',
+              borderLeft: '1px solid var(--color-border)'
+            }}
+          >
+            <h1 
+              style={{ 
+                fontFamily: 'var(--font-heading)',
+                fontSize: 'var(--text-xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-gray-800)',
+                margin: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)'
+              }}
+            >
+              <svg 
+                className="w-6 h-6" 
+                style={{ color: 'var(--color-accent)' }}
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                />
+              </svg>
+              物品管理
+            </h1>
+            <p 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)',
+                margin: 'var(--space-1) 0 0'
+              }}
+            >
+              {storyName || '加载中...'}
+            </p>
           </div>
         </div>
-      </Modal>
+      </header>
+
+      {/* 主内容区 */}
+      <div className="max-w-6xl mx-auto px-6 py-6">
+        {/* 操作栏 */}
+        <div 
+          className="flex items-center justify-between mb-6"
+          style={{ animation: 'slideUp 0.5s var(--ease-out)' }}
+        >
+          <div className="flex items-center gap-4">
+            <span 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              共 {filteredItems.length} 个物品
+            </span>
+            {/* 类型筛选 */}
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              className="select"
+              style={{ 
+                width: 'auto',
+                minWidth: '120px',
+                height: 'var(--button-height-sm)',
+                fontSize: 'var(--text-sm)'
+              }}
+            >
+              <option value="all">全部类型</option>
+              {ITEM_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            onClick={() => setCreateModalOpen(true)}
+            className="btn btn-primary btn-sm"
+            style={{ 
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-1)'
+            }}
+          >
+            <svg 
+              className="w-4 h-4" 
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                strokeWidth={2} 
+                d="M12 4v16m8-8H4"
+              />
+            </svg>
+            创建物品
+          </button>
+        </div>
+
+        {/* 物品列表 */}
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="spinner-lg"></div>
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div 
+            className="empty-state"
+            style={{ padding: 'var(--space-16) var(--space-6)' }}
+          >
+            <div 
+              className="empty-state-icon"
+              style={{ 
+                width: '5rem',
+                height: '5rem',
+                marginBottom: 'var(--space-6)',
+                background: 'linear-gradient(135deg, rgba(176, 122, 172, 0.1), rgba(176, 122, 172, 0.2))',
+                borderRadius: 'var(--radius-2xl)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <svg 
+                className="w-10 h-10" 
+                style={{ color: 'var(--color-accent)' }}
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={1.5} 
+                  d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                />
+              </svg>
+            </div>
+            <h3 
+              className="empty-state-title"
+              style={{ 
+                fontSize: 'var(--text-2xl)',
+                marginBottom: 'var(--space-3)'
+              }}
+            >
+              {filterType === 'all' ? '创建你的第一个物品' : '没有找到该类型的物品'}
+            </h3>
+            <p 
+              className="empty-state-description"
+              style={{ 
+                fontSize: 'var(--text-lg)',
+                maxWidth: '32rem',
+                marginBottom: 'var(--space-8)'
+              }}
+            >
+              {filterType === 'all' 
+                ? '为你的故事添加各种物品，武器、防具、道具等' 
+                : '尝试切换到其他类型，或创建新物品'}
+            </p>
+            <button
+              onClick={() => setCreateModalOpen(true)}
+              className="btn btn-primary btn-lg"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                padding: 'var(--space-4) var(--space-8)'
+              }}
+            >
+              <svg 
+                className="w-6 h-6" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              创建物品
+            </button>
+          </div>
+        ) : (
+          <div 
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+            style={{ animation: 'slideUp 0.5s var(--ease-out) 0.1s forwards', opacity: 0 }}
+          >
+            {filteredItems.map((item, index) => (
+              <div
+                key={item.id}
+                className="card card-interactive"
+                style={{ 
+                  animationDelay: `${index * 50}ms`,
+                  animation: 'slideUp 0.5s var(--ease-out) forwards',
+                  opacity: 0
+                }}
+                onClick={() => navigate(`/stories/${storyId}/items/${item.id}`)}
+              >
+                <div className="flex items-start gap-3">
+                  {/* 物品图标 */}
+                  <div 
+                    className="flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center"
+                    style={{ 
+                      backgroundColor: TYPE_BG_MAP[item.type || 'other'] || 'var(--color-gray-100)',
+                      color: TYPE_COLOR_MAP[item.type || 'other'] || 'var(--color-gray-500)'
+                    }}
+                  >
+                    <svg 
+                      className="w-6 h-6" 
+                      fill="none" 
+                      stroke="currentColor" 
+                      viewBox="0 0 24 24"
+                    >
+                      <path 
+                        strokeLinecap="round" 
+                        strokeLinejoin="round" 
+                        strokeWidth={2} 
+                        d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                      />
+                    </svg>
+                  </div>
+
+                  {/* 物品信息 */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 
+                        style={{ 
+                          fontFamily: 'var(--font-heading)',
+                          fontSize: 'var(--text-base)',
+                          fontWeight: 'var(--font-semibold)',
+                          color: 'var(--color-gray-800)',
+                          margin: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {item.name}
+                      </h3>
+                      <span 
+                        className="tag"
+                        style={{ 
+                          backgroundColor: TYPE_BG_MAP[item.type || 'other'] || 'var(--color-gray-100)',
+                          color: TYPE_COLOR_MAP[item.type || 'other'] || 'var(--color-gray-500)',
+                          fontSize: 'var(--text-xs)',
+                          padding: '0.125rem 0.5rem'
+                        }}
+                      >
+                        {TYPE_LABEL_MAP[item.type || 'other'] || '其他'}
+                      </span>
+                    </div>
+                    <p 
+                      style={{ 
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--color-text-secondary)',
+                        margin: 0,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {item.description || '暂无描述'}
+                    </p>
+                    {item.holder_id && (
+                      <div 
+                        className="flex items-center gap-1 mt-2"
+                        style={{ 
+                          fontSize: 'var(--text-xs)',
+                          color: 'var(--color-text-tertiary)'
+                        }}
+                      >
+                        <svg 
+                          className="w-3 h-3" 
+                          fill="none" 
+                          stroke="currentColor" 
+                          viewBox="0 0 24 24"
+                        >
+                          <path 
+                            strokeLinecap="round" 
+                            strokeLinejoin="round" 
+                            strokeWidth={2} 
+                            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                          />
+                        </svg>
+                        持有者: {HOLDER_TYPE_LABEL[item.holder_type || ''] || item.holder_type}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 操作按钮 */}
+                <div 
+                  className="flex items-center justify-end gap-2 mt-4"
+                  style={{ 
+                    paddingTop: 'var(--space-3)',
+                    borderTop: '1px solid var(--color-border)'
+                  }}
+                >
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate(`/stories/${storyId}/items/${item.id}`);
+                    }}
+                    className="btn btn-ghost btn-sm"
+                    style={{ 
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-1)',
+                      color: 'var(--color-primary)'
+                    }}
+                  >
+                    <svg 
+                      className="w-4 h-4" 
+                      fill="none" 
+                      stroke="currentColor" 
+                      viewBox="0 0 24 24"
+                    >
+                      <path 
+                        strokeLinecap="round" 
+                        strokeLinejoin="round" 
+                        strokeWidth={2} 
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                      <path 
+                        strokeLinecap="round" 
+                        strokeLinejoin="round" 
+                        strokeWidth={2} 
+                        d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                      />
+                    </svg>
+                    查看详情
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(item.id, item.name);
+                    }}
+                    className="btn btn-ghost btn-sm"
+                    style={{ 
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-1)',
+                      color: 'var(--color-error)'
+                    }}
+                  >
+                    <svg 
+                      className="w-4 h-4" 
+                      fill="none" 
+                      stroke="currentColor" 
+                      viewBox="0 0 24 24"
+                    >
+                      <path 
+                        strokeLinecap="round" 
+                        strokeLinejoin="round" 
+                        strokeWidth={2} 
+                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                      />
+                    </svg>
+                    删除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 创建物品弹窗 */}
+      {createModalOpen && (
+        <div className="modal-overlay" onClick={() => setCreateModalOpen(false)}>
+          <div 
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 'var(--modal-width-md)' }}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">创建新物品</h3>
+              <button
+                onClick={() => {
+                  setCreateModalOpen(false);
+                  resetForm();
+                }}
+                className="modal-close"
+              >
+                <svg 
+                  className="w-5 h-5" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-group">
+                <label className="form-label">物品名称 *</label>
+                <input
+                  type="text"
+                  placeholder="请输入物品名称"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                  className="input"
+                  autoFocus
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">物品类型</label>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value)}
+                  className="select"
+                >
+                  {ITEM_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">物品描述</label>
+                <textarea
+                  placeholder="请输入物品描述（选填）"
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  rows={3}
+                  className="textarea"
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                onClick={() => {
+                  setCreateModalOpen(false);
+                  resetForm();
+                }}
+                className="btn btn-ghost btn-md"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleCreate}
+                disabled={!newName.trim() || creating}
+                className={`btn btn-primary btn-md ${creating ? 'btn-loading' : ''}`}
+              >
+                {creating ? '创建中...' : '创建物品'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
