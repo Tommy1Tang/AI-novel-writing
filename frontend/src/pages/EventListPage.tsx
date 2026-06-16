@@ -5,25 +5,21 @@
  * 事件是故事中发生的重要情节节点，
  * 支持状态流转：pending → active → resolved / abandoned。
  * 支持按状态、类型、日期范围筛选。
+ *
+ * 设计特点：
+ * - 使用新的设计系统，统一视觉风格
+ * - 温暖的橙色主色调，体现人文创作感
+ * - 卡片式布局，清晰的信息层次
+ * - 微交互动画，提升用户体验
  */
 
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Card, Input, Modal, Select, Table, Tag, message, Empty, Spin, DatePicker, Tabs } from 'antd';
-import {
-  ArrowLeftOutlined,
-  PlusOutlined,
-  DeleteOutlined,
-  ThunderboltOutlined,
-  ReloadOutlined,
-} from '@ant-design/icons';
-import dayjs from 'dayjs';
 import { useEventStore } from '../stores/eventStore';
 import { useStoryStore } from '../stores/storyStore';
 import type { StoryEvent } from '../api/eventApi';
-import type { ColumnsType } from 'antd/es/table';
 
-// ── 常量 ──
+// 常量
 const EVENT_TYPE_OPTIONS = [
   { label: '剧情事件', value: 'plot' },
   { label: '角色事件', value: 'character' },
@@ -42,10 +38,17 @@ const STATUS_OPTIONS = [
 ];
 
 const STATUS_COLOR_MAP: Record<string, string> = {
-  pending: 'orange',
-  active: 'blue',
-  resolved: 'green',
-  abandoned: 'default',
+  pending: 'var(--color-warning)',
+  active: 'var(--color-info)',
+  resolved: 'var(--color-success)',
+  abandoned: 'var(--color-gray-500)',
+};
+
+const STATUS_BG_MAP: Record<string, string> = {
+  pending: 'rgba(217, 119, 87, 0.1)',
+  active: 'rgba(106, 155, 204, 0.1)',
+  resolved: 'rgba(120, 140, 93, 0.1)',
+  abandoned: 'var(--color-gray-100)',
 };
 
 const STATUS_LABEL_MAP: Record<string, string> = {
@@ -65,15 +68,23 @@ const TYPE_LABEL_MAP: Record<string, string> = {
 };
 
 const TYPE_COLOR_MAP: Record<string, string> = {
-  plot: 'purple',
-  character: 'cyan',
-  world: 'geekblue',
-  turning_point: 'gold',
-  conflict: 'volcano',
-  other: 'default',
+  plot: 'var(--color-accent)',
+  character: 'var(--color-secondary)',
+  world: 'var(--color-info)',
+  turning_point: 'var(--color-warning)',
+  conflict: 'var(--color-error)',
+  other: 'var(--color-gray-500)',
 };
 
-// ── 组件 ──
+const TYPE_BG_MAP: Record<string, string> = {
+  plot: 'rgba(176, 122, 172, 0.1)',
+  character: 'rgba(106, 155, 204, 0.1)',
+  world: 'rgba(106, 155, 204, 0.1)',
+  turning_point: 'rgba(217, 119, 87, 0.1)',
+  conflict: 'rgba(196, 90, 58, 0.1)',
+  other: 'var(--color-gray-100)',
+};
+
 export default function EventListPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
@@ -90,15 +101,15 @@ export default function EventListPage() {
   } = useEventStore();
   const { currentStory, fetchStory } = useStoryStore();
 
-  // ── 创建表单状态 ──
+  // 创建表单状态
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<string>('plot');
   const [newDesc, setNewDesc] = useState('');
-  const [newTriggerTime, setNewTriggerTime] = useState<dayjs.Dayjs | null>(null);
+  const [newTriggerTime, setNewTriggerTime] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // ── 加载数据 ──
+  // 加载数据
   useEffect(() => {
     if (storyId) {
       fetchStory(storyId);
@@ -106,15 +117,14 @@ export default function EventListPage() {
     }
   }, [storyId, statusFilter, fetchStory, fetchEvents]);
 
-  // ── 筛选切换 ──
+  // 筛选切换
   const handleStatusChange = (status: string) => {
     setStatusFilter(status || null);
   };
 
-  // ── 创建事件 ──
+  // 创建事件
   const handleCreate = async () => {
     if (!newName.trim()) {
-      message.warning('请输入事件名称');
       return;
     }
     setCreating(true);
@@ -123,13 +133,12 @@ export default function EventListPage() {
         name: newName.trim(),
         event_type: newType,
         description: newDesc.trim() || undefined,
-        trigger_time: newTriggerTime?.toISOString() || undefined,
+        trigger_time: newTriggerTime || undefined,
       });
-      message.success('事件创建成功');
       setCreateModalOpen(false);
       resetForm();
     } catch {
-      message.error('创建失败');
+      console.error('创建失败');
     } finally {
       setCreating(false);
     }
@@ -139,256 +148,548 @@ export default function EventListPage() {
     setNewName('');
     setNewType('plot');
     setNewDesc('');
-    setNewTriggerTime(null);
+    setNewTriggerTime('');
   };
 
-  // ── 删除事件 ──
+  // 删除事件
   const handleDelete = async (eventId: string, name: string) => {
-    Modal.confirm({
-      title: '确认删除',
-      content: `确定要删除事件「${name}」吗？此操作不可恢复。`,
-      onOk: async () => {
-        try {
-          await deleteEvent(storyId!, eventId);
-          message.success('已删除');
-        } catch {
-          message.error('删除失败');
-        }
-      },
-    });
+    if (window.confirm(`确定要删除事件「${name}」吗？此操作不可恢复。`)) {
+      try {
+        await deleteEvent(storyId!, eventId);
+      } catch {
+        console.error('删除失败');
+      }
+    }
   };
 
-  // ── 更新状态 ──
+  // 更新状态
   const handleStatusUpdate = async (eventId: string, newStatus: string) => {
     try {
       await updateEventStatus(storyId!, eventId, newStatus);
-      message.success(`状态已更新为「${STATUS_LABEL_MAP[newStatus]}」`);
     } catch {
-      message.error('状态更新失败');
+      console.error('状态更新失败');
     }
   };
 
-  // ── 状态操作按钮（根据当前状态显示可切换的目标） ──
-  const renderStatusActions = (record: StoryEvent) => {
-    const actions: { label: string; status: string; color: string }[] = [];
+  // 状态操作按钮
+  const getStatusActions = (record: StoryEvent) => {
+    const actions: { label: string; status: string }[] = [];
     switch (record.status) {
       case 'pending':
-        actions.push({ label: '开始', status: 'active', color: 'blue' });
-        actions.push({ label: '放弃', status: 'abandoned', color: 'default' });
+        actions.push({ label: '开始', status: 'active' });
+        actions.push({ label: '放弃', status: 'abandoned' });
         break;
       case 'active':
-        actions.push({ label: '解决', status: 'resolved', color: 'green' });
-        actions.push({ label: '放弃', status: 'abandoned', color: 'default' });
+        actions.push({ label: '解决', status: 'resolved' });
+        actions.push({ label: '放弃', status: 'abandoned' });
         break;
       case 'resolved':
-        actions.push({ label: '重新激活', status: 'active', color: 'blue' });
+        actions.push({ label: '重新激活', status: 'active' });
         break;
       case 'abandoned':
-        actions.push({ label: '恢复', status: 'pending', color: 'orange' });
+        actions.push({ label: '恢复', status: 'pending' });
         break;
     }
-
-    return (
-      <div className="flex gap-1 flex-wrap">
-        {actions.map((a) => (
-          <Button
-            key={a.status}
-            size="small"
-            color={a.color}
-            variant="link"
-            onClick={() => handleStatusUpdate(record.id, a.status)}
-          >
-            {a.label}
-          </Button>
-        ))}
-      </div>
-    );
+    return actions;
   };
 
-  // ── 表格列 ──
-  const columns: ColumnsType<StoryEvent> = [
-    {
-      title: '事件名称',
-      dataIndex: 'name',
-      key: 'name',
-      ellipsis: true,
-      width: 200,
-      render: (text: string) => <span className="font-medium">{text}</span>,
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      width: 120,
-      render: (status: string) => (
-        <Tag color={STATUS_COLOR_MAP[status] || 'default'}>
-          {STATUS_LABEL_MAP[status] || status}
-        </Tag>
-      ),
-    },
-    {
-      title: '类型',
-      dataIndex: 'event_type',
-      key: 'event_type',
-      width: 120,
-      render: (type: string) => (
-        <Tag color={TYPE_COLOR_MAP[type] || 'default'}>
-          {TYPE_LABEL_MAP[type] || type}
-        </Tag>
-      ),
-    },
-    {
-      title: '触发时间',
-      dataIndex: 'trigger_time',
-      key: 'trigger_time',
-      width: 160,
-      render: (time: string | null) =>
-        time ? dayjs(time).format('YYYY-MM-DD HH:mm') : <span className="text-gray-400">—</span>,
-    },
-    {
-      title: '描述',
-      dataIndex: 'description',
-      key: 'description',
-      ellipsis: true,
-      render: (text: string | null) => (
-        <span className="text-gray-500">{text || '暂无描述'}</span>
-      ),
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 200,
-      render: (_: unknown, record: StoryEvent) => (
-        <div className="flex items-center gap-1">
-          {renderStatusActions(record)}
-          <Button
-            size="small"
-            type="link"
-            danger
-            icon={<DeleteOutlined />}
-            onClick={() => handleDelete(record.id, record.name)}
-          />
-        </div>
-      ),
-    },
-  ];
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* ── 顶部栏 ── */}
-      <div className="bg-white shadow-sm">
+    <div 
+      className="min-h-screen"
+      style={{ backgroundColor: 'var(--color-bg-secondary)' }}
+    >
+      {/* 顶部栏 */}
+      <header 
+        className="sticky top-0 z-10 backdrop-blur-md"
+        style={{ 
+          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          borderBottom: '1px solid var(--color-border)',
+          boxShadow: 'var(--shadow-sm)'
+        }}
+      >
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Button
-            icon={<ArrowLeftOutlined />}
+          <button
             onClick={() => navigate(`/stories/${storyId}`)}
+            className="btn btn-ghost btn-sm"
+            style={{ 
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-1)',
+              color: 'var(--color-text-secondary)'
+            }}
           >
+            <svg 
+              className="w-5 h-5" 
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                strokeWidth={2} 
+                d="M10 19l-7-7m0 0l7-7m-7 7h18"
+              />
+            </svg>
             返回
-          </Button>
-          <h1 className="text-xl font-bold">
-            <ThunderboltOutlined className="mr-2" />
-            事件管理 — {currentStory?.name || '加载中...'}
-          </h1>
+          </button>
+          <div 
+            className="flex-1 min-w-0"
+            style={{ 
+              paddingLeft: 'var(--space-4)',
+              borderLeft: '1px solid var(--color-border)'
+            }}
+          >
+            <h1 
+              style={{ 
+                fontFamily: 'var(--font-heading)',
+                fontSize: 'var(--text-xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-gray-800)',
+                margin: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)'
+              }}
+            >
+              <svg 
+                className="w-6 h-6" 
+                style={{ color: 'var(--color-accent)' }}
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M13 10V3L4 14h7v7l9-11h-7z"
+                />
+              </svg>
+              事件管理
+            </h1>
+            <p 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)',
+                margin: 'var(--space-1) 0 0'
+              }}
+            >
+              {currentStory?.name || '加载中...'}
+            </p>
+          </div>
         </div>
+      </header>
+
+      {/* 主内容区 */}
+      <div className="max-w-6xl mx-auto px-6 py-6">
+        {/* 筛选和操作栏 */}
+        <div 
+          className="flex items-center justify-between mb-6"
+          style={{ animation: 'slideUp 0.5s var(--ease-out)' }}
+        >
+          <div className="flex gap-2">
+            {STATUS_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                onClick={() => handleStatusChange(option.value)}
+                className="btn btn-sm"
+                style={{ 
+                  backgroundColor: (statusFilter || '') === option.value ? 'var(--color-primary)' : 'var(--color-bg)',
+                  color: (statusFilter || '') === option.value ? 'white' : 'var(--color-text)',
+                  border: `1px solid ${(statusFilter || '') === option.value ? 'var(--color-primary)' : 'var(--color-border)'}`,
+                  boxShadow: (statusFilter || '') === option.value ? 'var(--shadow-primary)' : 'none',
+                  transition: 'var(--transition-normal)'
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => fetchEvents(storyId!, statusFilter || undefined)}
+              className="btn btn-ghost btn-sm"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              <svg 
+                className="w-4 h-4" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              刷新
+            </button>
+            <button
+              onClick={() => setCreateModalOpen(true)}
+              className="btn btn-primary btn-sm"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)'
+              }}
+            >
+              <svg 
+                className="w-4 h-4" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              创建事件
+            </button>
+          </div>
+        </div>
+
+        {/* 事件列表 */}
+        {loading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="spinner-lg"></div>
+          </div>
+        ) : events.length === 0 ? (
+          <div 
+            className="empty-state"
+            style={{ padding: 'var(--space-16) var(--space-6)' }}
+          >
+            <div 
+              className="empty-state-icon"
+              style={{ 
+                width: '5rem',
+                height: '5rem',
+                marginBottom: 'var(--space-6)',
+                background: 'linear-gradient(135deg, rgba(176, 122, 172, 0.1), rgba(176, 122, 172, 0.2))',
+                borderRadius: 'var(--radius-2xl)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <svg 
+                className="w-10 h-10" 
+                style={{ color: 'var(--color-accent)' }}
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={1.5} 
+                  d="M13 10V3L4 14h7v7l9-11h-7z"
+                />
+              </svg>
+            </div>
+            <h3 
+              className="empty-state-title"
+              style={{ 
+                fontSize: 'var(--text-2xl)',
+                marginBottom: 'var(--space-3)'
+              }}
+            >
+              创建你的第一个事件
+            </h3>
+            <p 
+              className="empty-state-description"
+              style={{ 
+                fontSize: 'var(--text-lg)',
+                maxWidth: '32rem',
+                marginBottom: 'var(--space-8)'
+              }}
+            >
+              为你的故事添加重要事件，记录情节发展的关键节点
+            </p>
+            <button
+              onClick={() => setCreateModalOpen(true)}
+              className="btn btn-primary btn-lg"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                padding: 'var(--space-4) var(--space-8)'
+              }}
+            >
+              <svg 
+                className="w-6 h-6" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              创建事件
+            </button>
+          </div>
+        ) : (
+          <div 
+            className="space-y-4"
+            style={{ animation: 'slideUp 0.5s var(--ease-out) 0.1s forwards', opacity: 0 }}
+          >
+            {events.map((event, index) => {
+              const status = event.status as string;
+              const eventType = event.event_type as string;
+              return (
+                <div
+                  key={event.id}
+                  className="card"
+                  style={{ 
+                    animationDelay: `${index * 50}ms`,
+                    animation: 'slideUp 0.5s var(--ease-out) forwards',
+                    opacity: 0
+                  }}
+                >
+                  <div className="flex items-start gap-4">
+                    {/* 类型指示器 */}
+                    <div 
+                      className="flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center"
+                      style={{ 
+                        backgroundColor: TYPE_BG_MAP[eventType] || 'var(--color-gray-100)',
+                        color: TYPE_COLOR_MAP[eventType] || 'var(--color-gray-500)'
+                      }}
+                    >
+                      <svg 
+                        className="w-5 h-5" 
+                        fill="none" 
+                        stroke="currentColor" 
+                        viewBox="0 0 24 24"
+                      >
+                        <path 
+                          strokeLinecap="round" 
+                          strokeLinejoin="round" 
+                          strokeWidth={2} 
+                          d="M13 10V3L4 14h7v7l9-11h-7z"
+                        />
+                      </svg>
+                    </div>
+
+                    {/* 内容 */}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <h3 
+                          style={{ 
+                            fontFamily: 'var(--font-heading)',
+                            fontSize: 'var(--text-base)',
+                            fontWeight: 'var(--font-semibold)',
+                            color: 'var(--color-gray-800)',
+                            margin: 0
+                          }}
+                        >
+                          {event.name}
+                        </h3>
+                        <span 
+                          className="tag"
+                          style={{ 
+                            backgroundColor: STATUS_BG_MAP[status] || 'var(--color-gray-100)',
+                            color: STATUS_COLOR_MAP[status] || 'var(--color-gray-500)',
+                            fontSize: 'var(--text-xs)'
+                          }}
+                        >
+                          {STATUS_LABEL_MAP[status] || status}
+                        </span>
+                        <span 
+                          className="tag"
+                          style={{ 
+                            backgroundColor: TYPE_BG_MAP[eventType] || 'var(--color-gray-100)',
+                            color: TYPE_COLOR_MAP[eventType] || 'var(--color-gray-500)',
+                            fontSize: 'var(--text-xs)'
+                          }}
+                        >
+                          {TYPE_LABEL_MAP[eventType] || eventType}
+                        </span>
+                      </div>
+                      {event.description && (
+                        <p 
+                          style={{ 
+                            fontSize: 'var(--text-sm)',
+                            color: 'var(--color-text-secondary)',
+                            margin: '0 0 var(--space-2)',
+                            lineHeight: 'var(--leading-relaxed)'
+                          }}
+                        >
+                          {event.description}
+                        </p>
+                      )}
+                      {event.trigger_time && (
+                        <p 
+                          style={{ 
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--color-text-tertiary)',
+                            margin: 0
+                          }}
+                        >
+                          触发时间: {new Date(event.trigger_time).toLocaleString('zh-CN')}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* 操作按钮 */}
+                    <div className="flex items-center gap-2">
+                      {getStatusActions(event).map((action) => (
+                        <button
+                          key={action.status}
+                          onClick={() => handleStatusUpdate(event.id, action.status)}
+                          className="btn btn-ghost btn-sm"
+                          style={{ 
+                            fontSize: 'var(--text-xs)',
+                            color: STATUS_COLOR_MAP[action.status] || 'var(--color-text-secondary)'
+                          }}
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                      <button
+                        onClick={() => handleDelete(event.id, event.name)}
+                        className="btn btn-ghost btn-sm"
+                        style={{ 
+                          padding: 'var(--space-1)',
+                          color: 'var(--color-error)'
+                        }}
+                      >
+                        <svg 
+                          className="w-4 h-4" 
+                          fill="none" 
+                          stroke="currentColor" 
+                          viewBox="0 0 24 24"
+                        >
+                          <path 
+                            strokeLinecap="round" 
+                            strokeLinejoin="round" 
+                            strokeWidth={2} 
+                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* ── 主内容区 ── */}
-      <div className="max-w-6xl mx-auto px-6 py-6">
-        {/* ── 筛选 Tabs ── */}
-        <Card className="mb-4">
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <Tabs
-              activeKey={statusFilter || ''}
-              onChange={handleStatusChange}
-              items={STATUS_OPTIONS.map((opt) => ({
-                key: opt.value,
-                label: opt.label,
-              }))}
-            />
-            <div className="flex gap-2">
-              <Button
-                icon={<ReloadOutlined />}
-                onClick={() => fetchEvents(storyId!, statusFilter || undefined)}
+      {/* 创建事件弹窗 */}
+      {createModalOpen && (
+        <div className="modal-overlay" onClick={() => setCreateModalOpen(false)}>
+          <div 
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 'var(--modal-width-md)' }}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">创建新事件</h3>
+              <button
+                onClick={() => {
+                  setCreateModalOpen(false);
+                  resetForm();
+                }}
+                className="modal-close"
               >
-                刷新
-              </Button>
-              <Button
-                type="primary"
-                icon={<PlusOutlined />}
-                onClick={() => setCreateModalOpen(true)}
+                <svg 
+                  className="w-5 h-5" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-group">
+                <label className="form-label">事件名称 *</label>
+                <input
+                  type="text"
+                  placeholder="请输入事件名称"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                  className="input"
+                  autoFocus
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">事件类型</label>
+                <select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value)}
+                  className="select"
+                >
+                  {EVENT_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label className="form-label">触发时间（选填）</label>
+                <input
+                  type="datetime-local"
+                  value={newTriggerTime}
+                  onChange={(e) => setNewTriggerTime(e.target.value)}
+                  className="input"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">事件描述</label>
+                <textarea
+                  placeholder="请输入事件描述（选填）"
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  rows={3}
+                  className="textarea"
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                onClick={() => {
+                  setCreateModalOpen(false);
+                  resetForm();
+                }}
+                className="btn btn-ghost btn-md"
               >
-                创建事件
-              </Button>
+                取消
+              </button>
+              <button
+                onClick={handleCreate}
+                disabled={!newName.trim() || creating}
+                className={`btn btn-primary btn-md ${creating ? 'btn-loading' : ''}`}
+              >
+                {creating ? '创建中...' : '创建事件'}
+              </button>
             </div>
           </div>
-        </Card>
-
-        {/* ── 事件表格 ── */}
-        <Card>
-          <Table<StoryEvent>
-            rowKey="id"
-            columns={columns}
-            dataSource={events}
-            loading={loading}
-            pagination={{ pageSize: 10, showTotal: (total) => `共 ${total} 个事件` }}
-            locale={{ emptyText: <Empty description="暂无事件，点击上方按钮创建" /> }}
-          />
-        </Card>
-      </div>
-
-      {/* ── 创建事件弹窗 ── */}
-      <Modal
-        title="创建新事件"
-        open={createModalOpen}
-        onOk={handleCreate}
-        onCancel={() => {
-          setCreateModalOpen(false);
-          resetForm();
-        }}
-        confirmLoading={creating}
-        okText="创建"
-        cancelText="取消"
-        width={520}
-      >
-        <div className="flex flex-col gap-4 py-2">
-          <div>
-            <label className="block mb-1 font-medium">事件名称 *</label>
-            <Input
-              placeholder="请输入事件名称"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onPressEnter={handleCreate}
-            />
-          </div>
-          <div>
-            <label className="block mb-1 font-medium">事件类型</label>
-            <Select
-              className="w-full"
-              options={EVENT_TYPE_OPTIONS}
-              value={newType}
-              onChange={(v) => setNewType(v)}
-            />
-          </div>
-          <div>
-            <label className="block mb-1 font-medium">触发时间（选填）</label>
-            <DatePicker
-              className="w-full"
-              showTime
-              placeholder="选择触发时间"
-              value={newTriggerTime}
-              onChange={(v) => setNewTriggerTime(v)}
-            />
-          </div>
-          <div>
-            <label className="block mb-1 font-medium">事件描述</label>
-            <Input.TextArea
-              placeholder="请输入事件描述（选填）"
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              rows={3}
-            />
-          </div>
         </div>
-      </Modal>
+      )}
     </div>
   );
 }
