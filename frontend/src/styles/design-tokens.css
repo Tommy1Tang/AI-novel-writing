@@ -1,0 +1,325 @@
+/* =============================================================
+   设计令牌 (Design Tokens)
+   
+   AI Story Engine 设计系统的核心变量定义。
+   包含颜色、字体、间距、阴影、动画等所有设计基础。
+   ============================================================= */
+
+/* -------------------------------------------------------------
+   颜色系统
+   ------------------------------------------------------------- */
+:root {
+  /* 主色调（温暖橙色系） */
+  --color-primary: #d97757;
+  --color-primary-light: #e8a088;
+  --color-primary-dark: #c45a3a;
+  --color-primary-50: rgba(217, 119, 87, 0.05);
+  --color-primary-100: rgba(217, 119, 87, 0.1);
+  --color-primary-200: rgba(217, 119, 87, 0.2);
+  --color-primary-300: rgba(217, 119, 87, 0.3);
+  --color-primary-400: rgba(217, 119, 87, 0.4);
+  --color-primary-500: rgba(217, 119, 87, 0.5);
+
+  /* 辅助色 */
+  --color-secondary: #6a9bcc;
+  --color-secondary-light: #8bb5db;
+  --color-secondary-dark: #4a7ba8;
+  --color-tertiary: #788c5d;
+  --color-tertiary-light: #95a87a;
+  --color-tertiary-dark: #5c6b47;
+  --color-accent: #b07aac;
+  --color-accent-light: #c495bf;
+  --color-accent-dark: #8f5f8b;
+
+  /* 中性色 */
+  --color-gray-50: #faf9f5;
+  --color-gray-100: #f5f3ef;
+  --color-gray-200: #e8e6dc;
+  --color-gray-300: #d4d0c8;
+  --color-gray-400: #b0aea5;
+  --color-gray-500: #8c8a82;
+  --color-gray-600: #6b6960;
+  --color-gray-700: #4a4840;
+  --color-gray-800: #2d2b25;
+  --color-gray-900: #141413;
+
+  /* 语义色 */
+  --color-success: #788c5d;
+  --color-success-light: #95a87a;
+  --color-success-dark: #5c6b47;
+  --color-warning: #d97757;
+  --color-warning-light: #e8a088;
+  --color-warning-dark: #c45a3a;
+  --color-error: #c45a3a;
+  --color-error-light: #d47a60;
+  --color-error-dark: #a04a2f;
+  --color-info: #6a9bcc;
+  --color-info-light: #8bb5db;
+  --color-info-dark: #4a7ba8;
+
+  /* 背景色 */
+  --color-bg: #ffffff;
+  --color-bg-secondary: #faf9f5;
+  --color-bg-tertiary: #f5f3ef;
+  --color-bg-overlay: rgba(20, 20, 19, 0.5);
+
+  /* 文本色 */
+  --color-text: #6b6960;
+  --color-text-secondary: #8c8a82;
+  --color-text-tertiary: #b0aea5;
+  --color-text-inverse: #ffffff;
+  --color-text-link: #d97757;
+  --color-text-link-hover: #c45a3a;
+
+  /* 边框色 */
+  --color-border: #e8e6dc;
+  --color-border-secondary: #f5f3ef;
+  --color-border-focus: #d97757;
+  --color-border-error: #c45a3a;
+}
+
+/* -------------------------------------------------------------
+   深色主题
+   ------------------------------------------------------------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* 主色调（深色模式下稍微调亮） */
+    --color-primary: #e8a088;
+    --color-primary-light: #f0b8a0;
+    --color-primary-dark: #d97757;
+    --color-primary-50: rgba(232, 160, 136, 0.05);
+    --color-primary-100: rgba(232, 160, 136, 0.1);
+    --color-primary-200: rgba(232, 160, 136, 0.2);
+    --color-primary-300: rgba(232, 160, 136, 0.3);
+    --color-primary-400: rgba(232, 160, 136, 0.4);
+    --color-primary-500: rgba(232, 160, 136, 0.5);
+
+    /* 辅助色（深色模式下调亮） */
+    --color-secondary: #8bb5db;
+    --color-secondary-light: #a8c8e6;
+    --color-secondary-dark: #6a9bcc;
+    --color-tertiary: #95a87a;
+    --color-tertiary-light: #b0c095;
+    --color-tertiary-dark: #788c5d;
+    --color-accent: #c495bf;
+    --color-accent-light: #d4b0cc;
+    --color-accent-dark: #b07aac;
+
+    /* 中性色（深色模式反转） */
+    --color-gray-50: #141413;
+    --color-gray-100: #1e1e1d;
+    --color-gray-200: #2d2b25;
+    --color-gray-300: #4a4840;
+    --color-gray-400: #6b6960;
+    --color-gray-500: #8c8a82;
+    --color-gray-600: #b0aea5;
+    --color-gray-700: #d4d0c8;
+    --color-gray-800: #e8e6dc;
+    --color-gray-900: #faf9f5;
+
+    /* 语义色（深色模式下调亮） */
+    --color-success: #95a87a;
+    --color-success-light: #b0c095;
+    --color-success-dark: #788c5d;
+    --color-warning: #e8a088;
+    --color-warning-light: #f0b8a0;
+    --color-warning-dark: #d97757;
+    --color-error: #d47a60;
+    --color-error-light: #e09a80;
+    --color-error-dark: #c45a3a;
+    --color-info: #8bb5db;
+    --color-info-light: #a8c8e6;
+    --color-info-dark: #6a9bcc;
+
+    /* 背景色（深色模式） */
+    --color-bg: #141413;
+    --color-bg-secondary: #1e1e1d;
+    --color-bg-tertiary: #2d2b25;
+    --color-bg-overlay: rgba(0, 0, 0, 0.7);
+
+    /* 文本色（深色模式） */
+    --color-text: #b0aea5;
+    --color-text-secondary: #8c8a82;
+    --color-text-tertiary: #6b6960;
+    --color-text-inverse: #141413;
+    --color-text-link: #e8a088;
+    --color-text-link-hover: #f0b8a0;
+
+    /* 边框色（深色模式） */
+    --color-border: #2d2b25;
+    --color-border-secondary: #1e1e1d;
+    --color-border-focus: #e8a088;
+    --color-border-error: #d47a60;
+  }
+}
+
+/* -------------------------------------------------------------
+   字体系统
+   ------------------------------------------------------------- */
+:root {
+  /* 字体栈 */
+  --font-heading: 'Poppins', 'Arial', sans-serif;
+  --font-body: 'Lora', 'Georgia', serif;
+  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
+
+  /* 字号 */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.875rem;     /* 14px */
+  --text-base: 1rem;       /* 16px */
+  --text-lg: 1.125rem;     /* 18px */
+  --text-xl: 1.25rem;      /* 20px */
+  --text-2xl: 1.5rem;      /* 24px */
+  --text-3xl: 1.875rem;    /* 30px */
+  --text-4xl: 2.25rem;     /* 36px */
+  --text-5xl: 3rem;        /* 48px */
+
+  /* 行高 */
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.75;
+
+  /* 字重 */
+  --font-normal: 400;
+  --font-medium: 500;
+  --font-semibold: 600;
+  --font-bold: 700;
+
+  /* 字间距 */
+  --tracking-tight: -0.025em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.025em;
+  --tracking-wider: 0.05em;
+}
+
+/* -------------------------------------------------------------
+   间距系统
+   ------------------------------------------------------------- */
+:root {
+  --space-1: 0.25rem;      /* 4px */
+  --space-2: 0.5rem;       /* 8px */
+  --space-3: 0.75rem;      /* 12px */
+  --space-4: 1rem;         /* 16px */
+  --space-5: 1.25rem;      /* 20px */
+  --space-6: 1.5rem;       /* 24px */
+  --space-8: 2rem;         /* 32px */
+  --space-10: 2.5rem;      /* 40px */
+  --space-12: 3rem;        /* 48px */
+  --space-16: 4rem;        /* 64px */
+  --space-20: 5rem;        /* 80px */
+  --space-24: 6rem;        /* 96px */
+}
+
+/* -------------------------------------------------------------
+   圆角系统
+   ------------------------------------------------------------- */
+:root {
+  --radius-none: 0;
+  --radius-sm: 0.25rem;    /* 4px */
+  --radius-md: 0.375rem;   /* 6px */
+  --radius-lg: 0.5rem;     /* 8px */
+  --radius-xl: 0.75rem;    /* 12px */
+  --radius-2xl: 1rem;      /* 16px */
+  --radius-3xl: 1.5rem;    /* 24px */
+  --radius-full: 9999px;
+}
+
+/* -------------------------------------------------------------
+   阴影系统
+   ------------------------------------------------------------- */
+:root {
+  /* 层级阴影 */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+
+  /* 彩色阴影 */
+  --shadow-primary: 0 4px 14px rgba(217, 119, 87, 0.3);
+  --shadow-secondary: 0 4px 14px rgba(106, 155, 204, 0.3);
+  --shadow-tertiary: 0 4px 14px rgba(120, 140, 93, 0.3);
+
+  /* 内阴影 */
+  --shadow-inner: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* -------------------------------------------------------------
+   动画系统
+   ------------------------------------------------------------- */
+:root {
+  /* 缓动函数 */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* 持续时间 */
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --duration-slower: 500ms;
+
+  /* 过渡 */
+  --transition-fast: all var(--duration-fast) var(--ease-out);
+  --transition-normal: all var(--duration-normal) var(--ease-out);
+  --transition-slow: all var(--duration-slow) var(--ease-out);
+}
+
+/* -------------------------------------------------------------
+   布局系统
+   ------------------------------------------------------------- */
+:root {
+  /* 容器 */
+  --container-sm: 640px;
+  --container-md: 768px;
+  --container-lg: 1024px;
+  --container-xl: 1280px;
+  --container-2xl: 1536px;
+
+  /* 网格 */
+  --grid-columns: 12;
+  --grid-gutter: 1.5rem;   /* 24px */
+
+  /* 侧边栏 */
+  --sidebar-width: 280px;
+  --sidebar-collapsed-width: 80px;
+}
+
+/* -------------------------------------------------------------
+   组件特定变量
+   ------------------------------------------------------------- */
+:root {
+  /* 按钮 */
+  --button-height-sm: 2rem;      /* 32px */
+  --button-height-md: 2.5rem;    /* 40px */
+  --button-height-lg: 3rem;      /* 48px */
+  --button-padding-sm: 0.5rem 1rem;
+  --button-padding-md: 0.625rem 1.25rem;
+  --button-padding-lg: 0.75rem 1.5rem;
+
+  /* 输入框 */
+  --input-height-sm: 2rem;       /* 32px */
+  --input-height-md: 2.5rem;     /* 40px */
+  --input-height-lg: 3rem;       /* 48px */
+  --input-padding: 0.625rem 0.875rem;
+
+  /* 卡片 */
+  --card-padding: 1.5rem;        /* 24px */
+  --card-padding-sm: 1rem;       /* 16px */
+  --card-padding-lg: 2rem;       /* 32px */
+
+  /* 头像 */
+  --avatar-size-sm: 2rem;        /* 32px */
+  --avatar-size-md: 2.5rem;      /* 40px */
+  --avatar-size-lg: 3rem;        /* 48px */
+  --avatar-size-xl: 4rem;        /* 64px */
+
+  /* 标签 */
+  --tag-height: 1.5rem;          /* 24px */
+  --tag-padding: 0.125rem 0.5rem;
+
+  /* 模态框 */
+  --modal-width-sm: 400px;
+  --modal-width-md: 500px;
+  --modal-width-lg: 600px;
+  --modal-width-xl: 800px;
+}
