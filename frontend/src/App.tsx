@@ -36,6 +36,8 @@ import ForeshadowListPage from './pages/ForeshadowListPage'
 import EventListPage from './pages/EventListPage'
 import QuestListPage from './pages/QuestListPage'
 import FeatureManagePage from './pages/FeatureManagePage'
+import ChapterListPage from './pages/ChapterListPage'
+import ChapterEditPage from './pages/ChapterEditPage'
 
 /**
  * App 根组件
@@ -68,6 +70,10 @@ function App() {
         {/* 物品管理路由 */}
         <Route path="/stories/:storyId/items" element={<ItemListPage />} />
         <Route path="/stories/:storyId/items/:itemId" element={<ItemDetailPage />} />
+
+        {/* 章节管理路由 */}
+        <Route path="/stories/:storyId/chapters" element={<ChapterListPage />} />
+        <Route path="/stories/:storyId/chapters/:chapterId" element={<ChapterEditPage />} />
 
         {/* 特征管理路由 */}
         <Route path="/stories/:storyId/features" element={<FeatureManagePage />} />

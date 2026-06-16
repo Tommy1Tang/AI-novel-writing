@@ -157,6 +157,29 @@ export default function StoryDetailPage() {
       path: `/stories/${storyId}/items`,
     },
     {
+      key: 'chapters',
+      label: '章节管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+          />
+        </svg>
+      ),
+      description: '管理故事中的章节，查看、编辑和删除已生成的章节内容。',
+      color: 'var(--color-primary)',
+      bgColor: 'var(--color-primary-50)',
+      path: `/stories/${storyId}/chapters`,
+    },
+    {
       key: 'foreshadows',
       label: '伏笔管理',
       icon: (
