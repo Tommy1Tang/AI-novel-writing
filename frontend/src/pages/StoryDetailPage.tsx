@@ -7,12 +7,16 @@
  * - 显示故事基本信息（名称、简介、状态、统计数据）
  * - 提供功能入口：故事编写、角色管理、场景管理、物品管理
  * - 返回故事列表
+ *
+ * 设计特点：
+ * - 使用新的设计系统，统一视觉风格
+ * - 温暖的橙色主色调，体现人文创作感
+ * - 清晰的功能入口卡片，易于导航
+ * - 微交互动画，提升用户体验
  */
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Button, Card, Spin, Descriptions, Tabs } from 'antd';
-import { ArrowLeftOutlined, SettingOutlined, TeamOutlined, EnvironmentOutlined, BookOutlined, CrownOutlined, AppstoreOutlined } from '@ant-design/icons';
 import { useStoryStore } from '../stores/storyStore';
 
 /**
@@ -25,6 +29,9 @@ export default function StoryDetailPage() {
   const navigate = useNavigate();
   const { currentStory, loading, fetchStory, clearCurrentStory } = useStoryStore();
 
+  // 当前激活的标签页
+  const [activeTab, setActiveTab] = useState('chat');
+
   // 加载故事详情，离开时清除
   useEffect(() => {
     if (storyId) {
@@ -36,8 +43,11 @@ export default function StoryDetailPage() {
   // 加载中状态
   if (loading || !currentStory) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Spin size="large" />
+      <div 
+        className="min-h-screen flex items-center justify-center"
+        style={{ backgroundColor: 'var(--color-bg-secondary)' }}
+      >
+        <div className="spinner-lg"></div>
       </div>
     );
   }
@@ -50,108 +60,646 @@ export default function StoryDetailPage() {
   const tabItems = [
     {
       key: 'chat',
-      label: (
-        <span><BookOutlined /> 故事编写</span>
+      label: '故事编写',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+          />
+        </svg>
       ),
-      children: (
-        <Card>
-          <p>故事编写对话功能</p>
-          <p className="text-gray-500 mt-2 mb-4">进入 AI 对话界面，开始编写和生成故事内容。</p>
-          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/chat`)}>
-            进入故事编写
-          </Button>
-        </Card>
-      ),
+      description: '进入 AI 对话界面，开始编写和生成故事内容。',
+      color: 'var(--color-primary)',
+      bgColor: 'var(--color-primary-50)',
+      path: `/stories/${storyId}/chat`,
     },
     {
       key: 'characters',
-      label: (
-        <span><TeamOutlined /> 角色管理</span>
+      label: '角色管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+          />
+        </svg>
       ),
-      children: (
-        <Card>
-          <p>角色管理功能</p>
-          <p className="text-gray-500 mt-2 mb-4">管理故事中的角色，包括角色创建、特征管理、关系管理等。</p>
-          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/characters`)}>
-            进入角色管理
-          </Button>
-        </Card>
-      ),
+      description: '管理故事中的角色，包括角色创建、特征管理、关系管理等。',
+      color: 'var(--color-secondary)',
+      bgColor: 'rgba(106, 155, 204, 0.1)',
+      path: `/stories/${storyId}/characters`,
     },
     {
       key: 'locations',
-      label: (
-        <span><EnvironmentOutlined /> 场景管理</span>
+      label: '场景管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+          />
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+          />
+        </svg>
       ),
-      children: (
-        <Card>
-          <p>场景管理功能</p>
-          <p className="text-gray-500 mt-2 mb-4">管理故事中的场景，包括场景创建、层级管理、连通性等。</p>
-          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/locations`)}>
-            进入场景管理
-          </Button>
-        </Card>
-      ),
+      description: '管理故事中的场景，包括场景创建、层级管理、连通性等。',
+      color: 'var(--color-tertiary)',
+      bgColor: 'rgba(120, 140, 93, 0.1)',
+      path: `/stories/${storyId}/locations`,
     },
     {
       key: 'items',
-      label: (
-        <span><CrownOutlined /> 物品管理</span>
+      label: '物品管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+          />
+        </svg>
       ),
-      children: (
-        <Card>
-          <p>物品管理功能</p>
-          <p className="text-gray-500 mt-2 mb-4">管理故事中的物品，包括物品创建、特征管理、持有者管理等。</p>
-          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/items`)}>
-            进入物品管理
-          </Button>
-        </Card>
-      ),
+      description: '管理故事中的物品，包括物品创建、特征管理、持有者管理等。',
+      color: 'var(--color-accent)',
+      bgColor: 'rgba(176, 122, 172, 0.1)',
+      path: `/stories/${storyId}/items`,
     },
     {
       key: 'features',
-      label: (
-        <span><AppstoreOutlined /> 特征管理</span>
+      label: '特征管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"
+          />
+        </svg>
       ),
-      children: (
-        <Card>
-          <p>特征管理功能</p>
-          <p className="text-gray-500 mt-2 mb-4">管理故事中的特征定义和特征组，包括创建特征、创建特征组、绑定特征到特征组等。</p>
-          <Button type="primary" onClick={() => navigate(`/stories/${storyId}/features`)}>
-            进入特征管理
-          </Button>
-        </Card>
-      ),
+      description: '管理故事中的特征定义和特征组，包括创建特征、创建特征组、绑定特征到特征组等。',
+      color: 'var(--color-gray-600)',
+      bgColor: 'var(--color-gray-100)',
+      path: `/stories/${storyId}/features`,
     },
   ];
 
+  // 获取当前激活的标签页信息
+  const activeTabItem = tabItems.find(item => item.key === activeTab);
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div 
+      className="min-h-screen"
+      style={{ backgroundColor: 'var(--color-bg-secondary)' }}
+    >
       {/* 顶部导航栏 */}
-      <div className="bg-white shadow-sm">
+      <header 
+        className="sticky top-0 z-10 backdrop-blur-md"
+        style={{ 
+          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          borderBottom: '1px solid var(--color-border)',
+          boxShadow: 'var(--shadow-sm)'
+        }}
+      >
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/stories')}>
+          <button
+            onClick={() => navigate('/stories')}
+            className="btn btn-ghost btn-sm"
+            style={{ 
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-1)',
+              color: 'var(--color-text-secondary)'
+            }}
+          >
+            <svg 
+              className="w-5 h-5" 
+              fill="none" 
+              stroke="currentColor" 
+              viewBox="0 0 24 24"
+            >
+              <path 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                strokeWidth={2} 
+                d="M10 19l-7-7m0 0l7-7m-7 7h18"
+              />
+            </svg>
             返回
-          </Button>
-          <h1 className="text-xl font-bold">故事：{currentStory.name}</h1>
+          </button>
+          <div 
+            className="flex-1 min-w-0"
+            style={{ 
+              paddingLeft: 'var(--space-4)',
+              borderLeft: '1px solid var(--color-border)'
+            }}
+          >
+            <h1 
+              style={{ 
+                fontFamily: 'var(--font-heading)',
+                fontSize: 'var(--text-xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-gray-800)',
+                margin: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {currentStory.name}
+            </h1>
+            {currentStory.description && (
+              <p 
+                style={{ 
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--color-text-secondary)',
+                  margin: 'var(--space-1) 0 0',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {currentStory.description}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
       <div className="max-w-6xl mx-auto px-6 py-6">
-        {/* 故事基本信息卡片 */}
-        <Card className="mb-6">
-          <Descriptions column={3}>
-            <Descriptions.Item label="故事名称">{currentStory.name}</Descriptions.Item>
-            <Descriptions.Item label="简介">{currentStory.description || '暂无'}</Descriptions.Item>
-            <Descriptions.Item label="状态">{currentStory.status}</Descriptions.Item>
-            <Descriptions.Item label="章节数">{currentStory.chapter_count}</Descriptions.Item>
-            <Descriptions.Item label="角色数">{currentStory.character_count}</Descriptions.Item>
-            <Descriptions.Item label="场景数">{currentStory.location_count}</Descriptions.Item>
-          </Descriptions>
-        </Card>
+        {/* 故事统计信息 */}
+        <div 
+          className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"
+          style={{ animation: 'slideUp 0.5s var(--ease-out)' }}
+        >
+          <div 
+            className="card"
+            style={{ 
+              padding: 'var(--space-4)',
+              textAlign: 'center'
+            }}
+          >
+            <div 
+              style={{ 
+                fontSize: 'var(--text-3xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-primary)',
+                fontFamily: 'var(--font-heading)',
+                lineHeight: 1,
+                marginBottom: 'var(--space-2)'
+              }}
+            >
+              {currentStory.chapter_count}
+            </div>
+            <div 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              章节
+            </div>
+          </div>
+          <div 
+            className="card"
+            style={{ 
+              padding: 'var(--space-4)',
+              textAlign: 'center'
+            }}
+          >
+            <div 
+              style={{ 
+                fontSize: 'var(--text-3xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-secondary)',
+                fontFamily: 'var(--font-heading)',
+                lineHeight: 1,
+                marginBottom: 'var(--space-2)'
+              }}
+            >
+              {currentStory.character_count}
+            </div>
+            <div 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              角色
+            </div>
+          </div>
+          <div 
+            className="card"
+            style={{ 
+              padding: 'var(--space-4)',
+              textAlign: 'center'
+            }}
+          >
+            <div 
+              style={{ 
+                fontSize: 'var(--text-3xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-tertiary)',
+                fontFamily: 'var(--font-heading)',
+                lineHeight: 1,
+                marginBottom: 'var(--space-2)'
+              }}
+            >
+              {currentStory.location_count}
+            </div>
+            <div 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              场景
+            </div>
+          </div>
+          <div 
+            className="card"
+            style={{ 
+              padding: 'var(--space-4)',
+              textAlign: 'center'
+            }}
+          >
+            <div 
+              style={{ 
+                fontSize: 'var(--text-3xl)',
+                fontWeight: 'var(--font-bold)',
+                color: 'var(--color-accent)',
+                fontFamily: 'var(--font-heading)',
+                lineHeight: 1,
+                marginBottom: 'var(--space-2)'
+              }}
+            >
+              {currentStory.status}
+            </div>
+            <div 
+              style={{ 
+                fontSize: 'var(--text-sm)',
+                color: 'var(--color-text-secondary)'
+              }}
+            >
+              状态
+            </div>
+          </div>
+        </div>
 
-        {/* 功能标签页 */}
-        <Tabs defaultActiveKey="chat" items={tabItems} />
+        {/* 功能标签页导航 */}
+        <div 
+          className="flex flex-wrap gap-2 mb-6"
+          style={{ animation: 'slideUp 0.5s var(--ease-out) 0.1s forwards', opacity: 0 }}
+        >
+          {tabItems.map((item) => (
+            <button
+              key={item.key}
+              onClick={() => setActiveTab(item.key)}
+              className="btn btn-md"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                backgroundColor: activeTab === item.key ? item.color : 'var(--color-bg)',
+                color: activeTab === item.key ? 'white' : 'var(--color-text)',
+                border: `1px solid ${activeTab === item.key ? item.color : 'var(--color-border)'}`,
+                boxShadow: activeTab === item.key ? `0 4px 14px ${item.color}33` : 'none',
+                transition: 'var(--transition-normal)'
+              }}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* 功能入口卡片 */}
+        <div 
+          className="card"
+          style={{ 
+            animation: 'slideUp 0.5s var(--ease-out) 0.2s forwards',
+            opacity: 0
+          }}
+        >
+          <div 
+            className="flex items-start gap-6"
+            style={{ padding: 'var(--space-6)' }}
+          >
+            {/* 图标 */}
+            <div 
+              className="flex-shrink-0 w-16 h-16 rounded-2xl flex items-center justify-center"
+              style={{ 
+                backgroundColor: activeTabItem?.bgColor,
+                color: activeTabItem?.color
+              }}
+            >
+              <svg 
+                className="w-8 h-8" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                {activeTabItem?.key === 'chat' && (
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                  />
+                )}
+                {activeTabItem?.key === 'characters' && (
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                  />
+                )}
+                {activeTabItem?.key === 'locations' && (
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                  />
+                )}
+                {activeTabItem?.key === 'items' && (
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                  />
+                )}
+                {activeTabItem?.key === 'features' && (
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"
+                  />
+                )}
+              </svg>
+            </div>
+
+            {/* 内容 */}
+            <div style={{ flex: 1 }}>
+              <h3 
+                style={{ 
+                  fontFamily: 'var(--font-heading)',
+                  fontSize: 'var(--text-xl)',
+                  fontWeight: 'var(--font-semibold)',
+                  color: 'var(--color-gray-800)',
+                  margin: '0 0 var(--space-2)'
+                }}
+              >
+                {activeTabItem?.label}
+              </h3>
+              <p 
+                style={{ 
+                  fontSize: 'var(--text-base)',
+                  color: 'var(--color-text-secondary)',
+                  margin: '0 0 var(--space-6)',
+                  lineHeight: 'var(--leading-relaxed)'
+                }}
+              >
+                {activeTabItem?.description}
+              </p>
+              <button
+                onClick={() => navigate(activeTabItem?.path || '')}
+                className="btn btn-primary btn-md"
+                style={{ 
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'var(--space-2)'
+                }}
+              >
+                进入{activeTabItem?.label}
+                <svg 
+                  className="w-4 h-4" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M14 5l7 7m0 0l-7 7m7-7H3"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 快速操作区域 */}
+        <div 
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6"
+          style={{ animation: 'slideUp 0.5s var(--ease-out) 0.3s forwards', opacity: 0 }}
+        >
+          {/* 快速编写 */}
+          <div 
+            className="card card-interactive"
+            onClick={() => navigate(`/stories/${storyId}/chat`)}
+            style={{ cursor: 'pointer' }}
+          >
+            <div className="flex items-center gap-3">
+              <div 
+                className="w-10 h-10 rounded-xl flex items-center justify-center"
+                style={{ 
+                  backgroundColor: 'var(--color-primary-50)',
+                  color: 'var(--color-primary)'
+                }}
+              >
+                <svg 
+                  className="w-5 h-5" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M13 10V3L4 14h7v7l9-11h-7z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <h4 
+                  style={{ 
+                    fontFamily: 'var(--font-heading)',
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 'var(--font-semibold)',
+                    color: 'var(--color-gray-800)',
+                    margin: 0
+                  }}
+                >
+                  快速编写
+                </h4>
+                <p 
+                  style={{ 
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-text-secondary)',
+                    margin: 0
+                  }}
+                >
+                  开始新的故事创作
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 查看角色 */}
+          <div 
+            className="card card-interactive"
+            onClick={() => navigate(`/stories/${storyId}/characters`)}
+            style={{ cursor: 'pointer' }}
+          >
+            <div className="flex items-center gap-3">
+              <div 
+                className="w-10 h-10 rounded-xl flex items-center justify-center"
+                style={{ 
+                  backgroundColor: 'rgba(106, 155, 204, 0.1)',
+                  color: 'var(--color-secondary)'
+                }}
+              >
+                <svg 
+                  className="w-5 h-5" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <h4 
+                  style={{ 
+                    fontFamily: 'var(--font-heading)',
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 'var(--font-semibold)',
+                    color: 'var(--color-gray-800)',
+                    margin: 0
+                  }}
+                >
+                  查看角色
+                </h4>
+                <p 
+                  style={{ 
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-text-secondary)',
+                    margin: 0
+                  }}
+                >
+                  管理故事角色
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 查看场景 */}
+          <div 
+            className="card card-interactive"
+            onClick={() => navigate(`/stories/${storyId}/locations`)}
+            style={{ cursor: 'pointer' }}
+          >
+            <div className="flex items-center gap-3">
+              <div 
+                className="w-10 h-10 rounded-xl flex items-center justify-center"
+                style={{ 
+                  backgroundColor: 'rgba(120, 140, 93, 0.1)',
+                  color: 'var(--color-tertiary)'
+                }}
+              >
+                <svg 
+                  className="w-5 h-5" 
+                  fill="none" 
+                  stroke="currentColor" 
+                  viewBox="0 0 24 24"
+                >
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                  />
+                  <path 
+                    strokeLinecap="round" 
+                    strokeLinejoin="round" 
+                    strokeWidth={2} 
+                    d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <h4 
+                  style={{ 
+                    fontFamily: 'var(--font-heading)',
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 'var(--font-semibold)',
+                    color: 'var(--color-gray-800)',
+                    margin: 0
+                  }}
+                >
+                  查看场景
+                </h4>
+                <p 
+                  style={{ 
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-text-secondary)',
+                    margin: 0
+                  }}
+                >
+                  管理故事场景
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
