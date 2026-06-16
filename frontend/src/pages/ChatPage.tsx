@@ -21,6 +21,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useStoryStore } from '../stores/storyStore';
 import { useChatStore } from '../stores/chatStore';
 import type { ExtractedInfo } from '../api/chatApi';
+import StoryContextPanel from '../components/StoryContextPanel';
 
 /**
  * 信息提取结果面板组件
@@ -390,6 +391,7 @@ export default function ChatPage() {
   } = useChatStore();
 
   const [inputValue, setInputValue] = useState('');
+  const [panelVisible, setPanelVisible] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -444,21 +446,29 @@ export default function ChatPage() {
   const canConfirm = !isGenerating && lastAssistantMessage && !extractedInfo;
   const canRegenerate = !isGenerating && lastAssistantMessage && !extractedInfo;
 
+  // 插入文本到输入框
+  const handleInsertText = (text: string) => {
+    setInputValue(prev => prev + text);
+    inputRef.current?.focus();
+  };
+
   return (
     <div 
-      className="h-screen flex flex-col"
+      className="h-screen flex"
       style={{ backgroundColor: 'var(--color-bg-secondary)' }}
     >
-      {/* 顶部标题栏 */}
-      <header 
-        className="flex-shrink-0"
-        style={{ 
-          backgroundColor: 'rgba(255, 255, 255, 0.8)',
-          borderBottom: '1px solid var(--color-border)',
-          backdropFilter: 'blur(8px)'
-        }}
-      >
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center gap-3">
+      {/* 左侧对话区域 */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* 顶部标题栏 */}
+        <header 
+          className="flex-shrink-0"
+          style={{ 
+            backgroundColor: 'rgba(255, 255, 255, 0.8)',
+            borderBottom: '1px solid var(--color-border)',
+            backdropFilter: 'blur(8px)'
+          }}
+        >
+          <div className="px-4 py-3 flex items-center gap-3">
           <button
             onClick={() => navigate(`/stories/${storyId}`)}
             className="btn btn-ghost btn-sm"
@@ -867,6 +877,13 @@ export default function ChatPage() {
           </div>
         </div>
       </div>
+
+      {/* 右侧信息面板 */}
+      <StoryContextPanel
+        visible={panelVisible}
+        onToggle={() => setPanelVisible(!panelVisible)}
+        onInsertText={handleInsertText}
+      />
     </div>
   );
 }
