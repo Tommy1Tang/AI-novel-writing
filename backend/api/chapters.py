@@ -48,7 +48,8 @@ async def list_chapters(story_id: str):
     
     返回指定故事的所有章节，按章节号排序。
     """
-    with get_session(story_id) as session:
+    session = get_session(story_id)
+    try:
         chapters = session.query(Chapter).order_by(Chapter.chapter_number).all()
         
         return [
@@ -66,6 +67,8 @@ async def list_chapters(story_id: str):
             )
             for ch in chapters
         ]
+    finally:
+        session.close()
 
 
 @router.get("/{chapter_id}")
@@ -75,7 +78,8 @@ async def get_chapter(story_id: str, chapter_id: str):
     
     返回指定章节的完整信息。
     """
-    with get_session(story_id) as session:
+    session = get_session(story_id)
+    try:
         chapter = session.query(Chapter).filter(Chapter.id == chapter_id).first()
         
         if not chapter:
@@ -93,6 +97,8 @@ async def get_chapter(story_id: str, chapter_id: str):
             created_at=chapter.created_at.isoformat() if chapter.created_at else "",
             updated_at=chapter.updated_at.isoformat() if chapter.updated_at else "",
         )
+    finally:
+        session.close()
 
 
 @router.put("/{chapter_id}")
@@ -102,7 +108,8 @@ async def update_chapter(story_id: str, chapter_id: str, data: ChapterUpdate):
     
     更新章节的标题、内容、摘要或状态。
     """
-    with get_session(story_id) as session:
+    session = get_session(story_id)
+    try:
         chapter = session.query(Chapter).filter(Chapter.id == chapter_id).first()
         
         if not chapter:
@@ -135,6 +142,8 @@ async def update_chapter(story_id: str, chapter_id: str, data: ChapterUpdate):
             created_at=chapter.created_at.isoformat() if chapter.created_at else "",
             updated_at=chapter.updated_at.isoformat() if chapter.updated_at else "",
         )
+    finally:
+        session.close()
 
 
 @router.delete("/{chapter_id}")
@@ -144,7 +153,8 @@ async def delete_chapter(story_id: str, chapter_id: str):
     
     删除指定章节。
     """
-    with get_session(story_id) as session:
+    session = get_session(story_id)
+    try:
         chapter = session.query(Chapter).filter(Chapter.id == chapter_id).first()
         
         if not chapter:
@@ -154,3 +164,5 @@ async def delete_chapter(story_id: str, chapter_id: str):
         session.commit()
         
         return {"message": "章节已删除", "id": chapter_id}
+    finally:
+        session.close()
