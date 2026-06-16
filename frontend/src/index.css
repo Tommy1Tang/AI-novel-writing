@@ -5,6 +5,9 @@
    使用 CSS 自定义属性实现主题切换，支持系统偏好色彩方案。
    ============================================================= */
 
+/* 导入 Tailwind CSS v4 */
+@import "tailwindcss";
+
 /* 导入设计系统 */
 @import './styles/design-tokens.css';
 @import './styles/components.css';
