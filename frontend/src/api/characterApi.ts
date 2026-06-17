@@ -163,17 +163,21 @@ export const characterApi = {
     api.get<CharacterFeature[]>(FEATURES(storyId, characterId)).then((r) => r.data),
 
   /**
-   * 通过文件批量导入角色
+   * 批量导入角色
    * @param storyId 故事 ID
-   * @param file 上传的导入文件（支持 JSON/CSV 格式）
+   * @param data 导入数据（JSON 对象或文件）
    * @returns 导入结果：imported（成功数）、skipped（跳过数）
    */
-  import: (storyId: string, file: File) => {
-    const formData = new FormData();
-    formData.append('file', file);
-    return api.post<{ imported: number; skipped: number }>(`${BASE(storyId)}/import`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    }).then((r) => r.data);
+  import: (storyId: string, data: any) => {
+    // 如果是文件，先读取内容
+    if (data instanceof File) {
+      return data.text().then((text) => {
+        const jsonData = JSON.parse(text);
+        return api.post<{ imported: number; skipped: number }>(`${BASE(storyId)}/import`, jsonData).then((r) => r.data);
+      });
+    }
+    // 直接发送 JSON 数据
+    return api.post<{ imported: number; skipped: number }>(`${BASE(storyId)}/import`, data).then((r) => r.data);
   },
 
   // ─── 关系管理 ─────────────────────────────────────────────
