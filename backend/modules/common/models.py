@@ -276,6 +276,7 @@ class WritingRule(Base):
     description = Column(Text)                        # 规则描述
     content = Column(Text, nullable=False)            # 规则内容（Markdown 格式）
     is_active = Column(Boolean, default=True)         # 是否启用
+    sort_order = Column(Integer, default=0)           # 排序序号
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
