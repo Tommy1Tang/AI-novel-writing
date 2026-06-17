@@ -35,6 +35,7 @@ from api.quests import router as quests_router
 from api.memories import router as memories_router
 from api.feature_group_features import router as feature_group_features_router
 from api.chapters import router as chapters_router
+from api.writing_rules import router as writing_rules_router
 
 # 确保数据目录存在
 os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -71,6 +72,7 @@ app.include_router(events_router, prefix="/api/stories/{story_id}/events", tags=
 app.include_router(foreshadows_router, prefix="/api/stories/{story_id}/foreshadows", tags=["foreshadows"])
 app.include_router(quests_router, prefix="/api/stories/{story_id}/quests", tags=["quests"])
 app.include_router(chapters_router, prefix="/api/stories/{story_id}/chapters", tags=["chapters"])
+app.include_router(writing_rules_router, prefix="/api/stories/{story_id}/writing-rules", tags=["writing-rules"])
 app.include_router(
     memories_router,
     prefix="/api/stories/{story_id}/characters/{character_id}/memories",
