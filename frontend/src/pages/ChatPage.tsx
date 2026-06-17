@@ -878,6 +878,8 @@ export default function ChatPage() {
         </div>
       </div>
 
+      </div>
+
       {/* 右侧信息面板 */}
       <StoryContextPanel
         visible={panelVisible}
