@@ -349,14 +349,16 @@ def import_entities_with_features(
                 
                 # 处理特征组
                 feature_groups = entity_data.get("feature_groups", {})
+                print(f"[DEBUG] Entity: {entity_data.get('name')}, feature_groups: {feature_groups}")
                 if feature_groups:
-                    process_feature_groups(
+                    result = process_feature_groups(
                         session=session,
                         story_id=story_id,
                         entity_id=entity.id,
                         entity_type=entity_type,
                         feature_groups=feature_groups,
                     )
+                    print(f"[DEBUG] Processed {len(result)} features")
                 
                 imported += 1
                 
