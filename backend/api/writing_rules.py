@@ -46,7 +46,6 @@ def _format_template(t):
         "description": t.description,
         "content": t.content,
         "is_active": t.is_active,
-        "sort_order": t.sort_order,
         "created_at": str(t.created_at) if t.created_at else None,
         "updated_at": str(t.updated_at) if t.updated_at else None,
     }
@@ -90,7 +89,6 @@ async def create_template(story_id: str, data: dict):
             description=data.get("description"),
             content=content,
             is_active=True,
-            sort_order=data.get("sort_order", 0),
         )
         session.add(template)
         session.commit()
@@ -122,7 +120,7 @@ async def list_templates(story_id: str):
     try:
         templates = session.query(WritingRule).filter(
             WritingRule.story_id == story_id
-        ).order_by(WritingRule.sort_order).all()
+        ).all()
 
         return [_format_template(t) for t in templates]
     finally:
@@ -165,8 +163,6 @@ async def update_template(story_id: str, template_id: str, data: dict):
             template.content = data["content"]
         if "is_active" in data:
             template.is_active = data["is_active"]
-        if "sort_order" in data:
-            template.sort_order = data["sort_order"]
 
         session.commit()
         session.refresh(template)
