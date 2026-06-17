@@ -237,7 +237,6 @@ export default function ItemListPage() {
               style={{ 
                 width: 'auto',
                 minWidth: '120px',
-                height: 'var(--button-height-sm)',
                 fontSize: 'var(--text-sm)'
               }}
             >
