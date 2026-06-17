@@ -174,7 +174,7 @@ class StoryRepository:
     
     def delete(self, story_id: str) -> bool:
         """
-        软删除故事（将状态标记为 "deleted"，而非物理删除）。
+        删除故事（软删除 + 物理删除数据库文件）。
 
         Args:
             story_id: 目标故事的 ID
@@ -182,6 +182,8 @@ class StoryRepository:
         Returns:
             bool: 删除成功返回 True，故事不存在返回 False
         """
+        import shutil
+        
         self._init_main_db()
         session = self._get_main_session()
         try:
@@ -189,9 +191,15 @@ class StoryRepository:
             if not story:
                 return False
             
-            # 软删除：仅标记状态，保留数据
+            # 软删除：仅标记状态
             story.status = "deleted"
             session.commit()
+            
+            # 物理删除数据库文件
+            story_dir = os.path.join(settings.DATA_DIR, "stories", story_id)
+            if os.path.exists(story_dir):
+                shutil.rmtree(story_dir)
+            
             return True
         finally:
             session.close()
