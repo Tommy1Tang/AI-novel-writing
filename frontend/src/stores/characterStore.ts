@@ -173,7 +173,7 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
     const result = await characterApi.import(storyId, file);
     // 导入后刷新列表
     const data = await characterApi.list(storyId);
-    set({ characters: data.items });
+    set({ characters: Array.isArray(data) ? data : data.items || [] });
     return result;
   },
 
