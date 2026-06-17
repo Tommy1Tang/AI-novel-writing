@@ -31,10 +31,11 @@ from pydantic import BaseModel, Field
 from modules.common.database import get_session
 from modules.common.models import (
     Chapter, Character, Location, Item,
-    EntityFeature, FeatureDefinition
+    EntityFeature, FeatureDefinition, WritingRule
 )
 from modules.common.utils import generate_id
 from modules.llm import llm_client
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,15 @@ router = APIRouter()
 # 对话上下文临时存储（生产环境应使用 Redis 替代）
 # 结构：{conversation_id: [{"role": "user/assistant", "content": "..."}]}
 _conversation_contexts = {}
+
+
+def load_settings() -> dict:
+    """从 settings.json 加载配置"""
+    settings_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'settings.json')
+    if os.path.exists(settings_path):
+        with open(settings_path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return {}
 
 
 # ==================== 请求模型 ====================
@@ -215,6 +225,12 @@ def build_system_prompt(context: dict) -> str:
     将故事上下文信息组装为 LLM 的系统提示词，
     指导 LLM 按照故事设定生成章节内容。
 
+    系统提示词由以下部分组成：
+    1. 系统 Prompt（用户配置，定义 AI 角色）
+    2. 故事上下文（角色、场景、物品、章节历史）
+    3. 写作模板（故事级别，用户可添加多个）
+    4. 章节生成 Prompt（代码固定，定义输出格式）
+
     Args:
         context: build_writing_context 返回的上下文字典
 
@@ -226,6 +242,10 @@ def build_system_prompt(context: dict) -> str:
     locations = context["locations"]
     items = context["items"]
     chapters = context["chapters"]
+
+    # 读取系统 Prompt（用户配置）
+    saved_settings = load_settings()
+    user_system_prompt = saved_settings.get("system_prompt") or "你是一位专业的故事写作助手。"
 
     # 格式化角色信息
     char_info = ""
@@ -259,8 +279,26 @@ def build_system_prompt(context: dict) -> str:
             for c in chapters
         ])
 
-    return f"""你是一位专业的故事写作助手。
+    # 读取写作模板（故事级别）
+    template_info = ""
+    session = get_session(story_id)
+    try:
+        templates = session.query(WritingRule).filter(
+            WritingRule.story_id == story_id,
+            WritingRule.is_active == True
+        ).all()
+        if templates:
+            template_info = "\n".join([
+                f"### {t.name}（{t.category}）\n{t.content}"
+                for t in templates
+            ])
+    finally:
+        session.close()
 
+    # 组装系统提示词
+    prompt_parts = [user_system_prompt]
+
+    prompt_parts.append("""
 ## 当前故事状态
 
 ### 已有角色
@@ -273,9 +311,20 @@ def build_system_prompt(context: dict) -> str:
 {item_info or '暂无物品'}
 
 ### 章节历史
-{chapter_info or '暂无章节'}
+{chapter_info or '暂无章节'}""".format(
+        char_info=char_info,
+        loc_info=loc_info,
+        item_info=item_info,
+        chapter_info=chapter_info
+    ))
 
-## 写作要求
+    if template_info:
+        prompt_parts.append("""
+## 写作参考模板
+{template_info}""".format(template_info=template_info))
+
+    prompt_parts.append("""
+## 章节生成要求
 1. 根据用户的指令生成故事内容
 2. 保持与已有角色、场景、物品的一致性
 3. 如果引入新角色、场景或物品，请在内容中明确描述
@@ -291,8 +340,9 @@ def build_system_prompt(context: dict) -> str:
 （正文内容）
 
 ---
-章节摘要：（简要总结本章发生的事情）
-"""
+章节摘要：（简要总结本章发生的事情）""")
+
+    return "\n".join(prompt_parts)
 
 
 # ==================== LLM 调用 ====================

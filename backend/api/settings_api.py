@@ -154,13 +154,11 @@ async def get_prompt_settings():
     获取 Prompt 设置
 
     Returns:
-        {"system_prompt": "...", "chapter_prompt": "...", "extract_prompt": "..."}
+        {"system_prompt": "..."}
     """
     saved = load_settings()
     return {
-        "system_prompt": saved.get("system_prompt", ""),
-        "chapter_prompt": saved.get("chapter_prompt", ""),
-        "extract_prompt": saved.get("extract_prompt", "")
+        "system_prompt": saved.get("system_prompt", "")
     }
 
 
@@ -179,10 +177,6 @@ async def update_prompt_settings(data: dict):
 
     if "system_prompt" in data:
         saved["system_prompt"] = data["system_prompt"]
-    if "chapter_prompt" in data:
-        saved["chapter_prompt"] = data["chapter_prompt"]
-    if "extract_prompt" in data:
-        saved["extract_prompt"] = data["extract_prompt"]
 
     save_settings(saved)
 

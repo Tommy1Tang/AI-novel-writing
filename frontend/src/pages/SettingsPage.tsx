@@ -58,8 +58,6 @@ export default function SettingsPage() {
   // Prompt 配置状态
   const [promptConfig, setPromptConfig] = useState({
     system_prompt: '',
-    chapter_prompt: '',
-    extract_prompt: '',
   });
 
   // 生成参数状态
@@ -509,32 +507,13 @@ export default function SettingsPage() {
               <div className="space-y-4">
                 <div className="form-group">
                   <label className="form-label">系统 Prompt</label>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-2)' }}>
+                    定义 AI 的角色和行为准则，会在每次生成时作为系统消息发送。
+                  </p>
                   <textarea
                     placeholder="你是一个专业的 AI 故事编写助手，擅长创作精彩的小说章节..."
                     value={promptConfig.system_prompt}
                     onChange={(e) => setPromptConfig(prev => ({ ...prev, system_prompt: e.target.value }))}
-                    rows={6}
-                    className="textarea"
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">章节生成 Prompt</label>
-                  <textarea
-                    placeholder="请根据以下要求生成章节内容..."
-                    value={promptConfig.chapter_prompt}
-                    onChange={(e) => setPromptConfig(prev => ({ ...prev, chapter_prompt: e.target.value }))}
-                    rows={6}
-                    className="textarea"
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">信息提取 Prompt</label>
-                  <textarea
-                    placeholder="请从以下内容中提取角色、场景、物品等结构化信息..."
-                    value={promptConfig.extract_prompt}
-                    onChange={(e) => setPromptConfig(prev => ({ ...prev, extract_prompt: e.target.value }))}
                     rows={6}
                     className="textarea"
                     style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' }}

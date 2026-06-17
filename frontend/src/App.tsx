@@ -36,6 +36,7 @@ import ForeshadowListPage from './pages/ForeshadowListPage'
 import EventListPage from './pages/EventListPage'
 import QuestListPage from './pages/QuestListPage'
 import FeatureManagePage from './pages/FeatureManagePage'
+import WritingTemplatePage from './pages/WritingTemplatePage'
 import ChapterListPage from './pages/ChapterListPage'
 import ChapterEditPage from './pages/ChapterEditPage'
 
@@ -77,6 +78,9 @@ function App() {
 
         {/* 特征管理路由 */}
         <Route path="/stories/:storyId/features" element={<FeatureManagePage />} />
+
+        {/* 写作模板路由 */}
+        <Route path="/stories/:storyId/writing-templates" element={<WritingTemplatePage />} />
 
         {/* 伏笔、事件、任务管理路由 */}
         <Route path="/stories/:storyId/foreshadows" element={<ForeshadowListPage />} />
