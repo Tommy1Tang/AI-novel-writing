@@ -174,7 +174,45 @@ class StoryRepository:
     
     def delete(self, story_id: str) -> bool:
         """
-        删除故事（软删除 + 物理删除数据库文件）。
+        软删除故事（将状态标记为 "deleted"，保留数据文件）。
+
+        Args:
+            story_id: 目标故事的 ID
+
+        Returns:
+            bool: 删除成功返回 True，故事不存在返回 False
+        """
+        self._init_main_db()
+        session = self._get_main_session()
+        try:
+            story = session.query(Story).filter(Story.id == story_id).first()
+            if not story:
+                return False
+            
+            # 软删除：仅标记状态，保留数据
+            story.status = "deleted"
+            session.commit()
+            return True
+        finally:
+            session.close()
+    
+    def get_deleted_stories(self) -> List[Story]:
+        """
+        获取所有已软删除的故事列表。
+
+        Returns:
+            List[Story]: 状态为 "deleted" 的故事对象列表
+        """
+        self._init_main_db()
+        session = self._get_main_session()
+        try:
+            return session.query(Story).filter(Story.status == "deleted").all()
+        finally:
+            session.close()
+    
+    def physical_delete(self, story_id: str) -> bool:
+        """
+        物理删除故事（删除数据库记录和数据文件）。
 
         Args:
             story_id: 目标故事的 ID
@@ -191,11 +229,11 @@ class StoryRepository:
             if not story:
                 return False
             
-            # 软删除：仅标记状态
-            story.status = "deleted"
+            # 删除数据库记录
+            session.delete(story)
             session.commit()
             
-            # 物理删除数据库文件
+            # 物理删除数据文件
             story_dir = os.path.join(settings.DATA_DIR, "stories", story_id)
             if os.path.exists(story_dir):
                 shutil.rmtree(story_dir)

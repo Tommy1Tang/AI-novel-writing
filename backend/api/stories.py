@@ -97,12 +97,9 @@ async def update_story(story_id: str, data: StoryUpdate):
 @router.delete("/{story_id}")
 async def delete_story(story_id: str):
     """
-    删除故事
+    软删除故事
 
-    删除故事时会清理：
-    1. 主数据库中的故事记录
-    2. 故事独立数据库文件
-    3. 向量索引数据
+    将故事状态标记为 "deleted"，但保留数据文件。
 
     Args:
         story_id: 故事 ID
@@ -113,6 +110,40 @@ async def delete_story(story_id: str):
     try:
         story_service.delete_story(story_id)
         return {"success": True, "message": "Story deleted"}
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/deleted")
+async def get_deleted_stories():
+    """
+    获取所有已软删除的故事列表。
+
+    Returns:
+        已删除的故事列表
+    """
+    try:
+        return story_service.get_deleted_stories()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/{story_id}/physical")
+async def physical_delete_story(story_id: str):
+    """
+    物理删除故事
+
+    删除数据库记录和数据文件，此操作不可恢复。
+
+    Args:
+        story_id: 故事 ID
+
+    Returns:
+        {"success": true, "message": "Story physically deleted"}
+    """
+    try:
+        story_service.physical_delete_story(story_id)
+        return {"success": True, "message": "Story physically deleted"}
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
 

@@ -187,6 +187,44 @@ class StoryService:
             raise StoryNotFoundException(story_id)
         return True
     
+    def get_deleted_stories(self) -> list:
+        """
+        获取所有已软删除的故事列表。
+
+        Returns:
+            list: 已删除的故事列表
+        """
+        stories = self.repo.get_deleted_stories()
+        return [
+            {
+                "id": story.id,
+                "name": story.name,
+                "description": story.description,
+                "status": story.status,
+                "created_at": str(story.created_at) if story.created_at else None,
+                "updated_at": str(story.updated_at) if story.updated_at else None,
+            }
+            for story in stories
+        ]
+    
+    def physical_delete_story(self, story_id: str) -> bool:
+        """
+        物理删除故事（删除数据库记录和数据文件）。
+
+        Args:
+            story_id: 目标故事的 ID
+
+        Returns:
+            bool: 删除成功返回 True
+
+        Raises:
+            StoryNotFoundException: 故事不存在时抛出
+        """
+        success = self.repo.physical_delete(story_id)
+        if not success:
+            raise StoryNotFoundException(story_id)
+        return True
+    
     def export_story(self, story_id: str) -> dict:
         """
         导出故事的完整数据（含特征定义、角色、场景、物品、写作规则）。

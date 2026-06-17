@@ -16,6 +16,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { settingsApi } from '../api';
+import api from '../api';
 
 /**
  * LLM 提供商选项列表
@@ -66,6 +67,10 @@ export default function SettingsPage() {
     max_tokens: 4096,
     top_p: 1.0,
   });
+
+  // 已删除故事列表
+  const [deletedStories, setDeletedStories] = useState<any[]>([]);
+  const [loadingDeleted, setLoadingDeleted] = useState(false);
 
   /**
    * 页面加载时获取所有设置
@@ -167,11 +172,43 @@ export default function SettingsPage() {
     }
   };
 
+  /**
+   * 获取已删除故事列表
+   */
+  const fetchDeletedStories = async () => {
+    setLoadingDeleted(true);
+    try {
+      const response = await api.get('/stories/deleted');
+      setDeletedStories(response.data);
+    } catch {
+      console.error('获取已删除故事失败');
+    } finally {
+      setLoadingDeleted(false);
+    }
+  };
+
+  /**
+   * 物理删除故事
+   */
+  const handlePhysicalDelete = async (storyId: string, storyName: string) => {
+    if (!window.confirm(`确定要永久删除故事「${storyName}」吗？此操作不可恢复！`)) {
+      return;
+    }
+    try {
+      await api.delete(`/stories/${storyId}/physical`);
+      // 刷新列表
+      fetchDeletedStories();
+    } catch {
+      console.error('物理删除失败');
+    }
+  };
+
   // 标签页配置
   const tabs = [
     { key: 'api', label: 'API 配置', icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
     { key: 'prompt', label: 'Prompt 配置', icon: 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z' },
     { key: 'params', label: '生成参数', icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' },
+    { key: 'data', label: '数据管理', icon: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4' },
   ];
 
   if (loading) {
@@ -289,7 +326,12 @@ export default function SettingsPage() {
           {tabs.map((tab) => (
             <button
               key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => {
+                setActiveTab(tab.key);
+                if (tab.key === 'data') {
+                  fetchDeletedStories();
+                }
+              }}
               className="btn btn-md"
               style={{ 
                 display: 'flex',
@@ -680,6 +722,110 @@ export default function SettingsPage() {
                   </svg>
                   保存参数
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* 数据管理 */}
+          {activeTab === 'data' && (
+            <div style={{ padding: 'var(--space-6)' }}>
+              <h3 
+                style={{ 
+                  fontFamily: 'var(--font-heading)',
+                  fontSize: 'var(--text-lg)',
+                  fontWeight: 'var(--font-semibold)',
+                  color: 'var(--color-gray-800)',
+                  margin: '0 0 var(--space-6)'
+                }}
+              >
+                数据管理
+              </h3>
+              
+              <div className="space-y-6">
+                {/* 已删除故事 */}
+                <div>
+                  <div className="flex items-center justify-between mb-4">
+                    <h4 style={{ fontSize: 'var(--text-base)', fontWeight: 'var(--font-medium)' }}>
+                      已删除的故事
+                    </h4>
+                    <button
+                      onClick={fetchDeletedStories}
+                      disabled={loadingDeleted}
+                      className="btn btn-ghost btn-sm"
+                    >
+                      {loadingDeleted ? '加载中...' : '刷新'}
+                    </button>
+                  </div>
+                  
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', marginBottom: 'var(--space-4)' }}>
+                    以下故事已被软删除（标记为删除状态），但数据文件仍保留在服务器上。
+                    如需彻底删除，请点击"物理删除"按钮。
+                  </p>
+
+                  {deletedStories.length === 0 ? (
+                    <div 
+                      className="card"
+                      style={{ 
+                        padding: 'var(--space-8)',
+                        textAlign: 'center',
+                        color: 'var(--color-text-tertiary)'
+                      }}
+                    >
+                      暂无已删除的故事
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {deletedStories.map((story) => (
+                        <div 
+                          key={story.id}
+                          className="card"
+                          style={{ 
+                            padding: 'var(--space-4)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 'var(--font-medium)' }}>
+                              {story.name}
+                            </div>
+                            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                              {story.description || '暂无描述'}
+                            </div>
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-tertiary)', marginTop: 'var(--space-1)' }}>
+                              ID: {story.id}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handlePhysicalDelete(story.id, story.name)}
+                            className="btn btn-danger btn-sm"
+                            style={{ 
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 'var(--space-1)'
+                            }}
+                          >
+                            <svg 
+                              className="w-4 h-4" 
+                              fill="none" 
+                              stroke="currentColor" 
+                              viewBox="0 0 24 24"
+                            >
+                              <path 
+                                strokeLinecap="round" 
+                                strokeLinejoin="round" 
+                                strokeWidth={2} 
+                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                              />
+                            </svg>
+                            物理删除
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
