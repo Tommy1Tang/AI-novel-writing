@@ -21,7 +21,7 @@ API 端点说明：
 
 from fastapi import APIRouter, HTTPException
 
-from modules.common.database import get_session
+from modules.common.database import get_session, init_story_db
 from modules.common.models import WritingRule
 from modules.common.utils import generate_id
 
@@ -115,6 +115,9 @@ async def list_templates(story_id: str):
     Returns:
         list[dict]: 模板列表
     """
+    # 确保数据库表已创建
+    init_story_db(story_id)
+
     session = get_session(story_id)
     try:
         templates = session.query(WritingRule).filter(
