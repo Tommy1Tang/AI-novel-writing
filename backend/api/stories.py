@@ -37,6 +37,20 @@ async def list_stories():
     return story_service.get_all_stories()
 
 
+@router.get("/deleted")
+async def get_deleted_stories():
+    """
+    获取所有已软删除的故事列表。
+
+    Returns:
+        已删除的故事列表
+    """
+    try:
+        return story_service.get_deleted_stories()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/{story_id}", response_model=StoryResponse)
 async def get_story(story_id: str):
     """
@@ -112,20 +126,6 @@ async def delete_story(story_id: str):
         return {"success": True, "message": "Story deleted"}
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.get("/deleted")
-async def get_deleted_stories():
-    """
-    获取所有已软删除的故事列表。
-
-    Returns:
-        已删除的故事列表
-    """
-    try:
-        return story_service.get_deleted_stories()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.delete("/{story_id}/physical")
