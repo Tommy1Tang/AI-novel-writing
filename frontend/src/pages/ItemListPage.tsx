@@ -16,6 +16,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useItemStore } from '../stores/itemStore';
 import type { Item } from '../api/itemApi';
+import ImportDropdown from '../components/ImportDropdown';
+import { ITEM_IMPORT_PROMPT } from '../prompts/importPrompts';
 
 const ITEM_TYPE_OPTIONS = [
   { label: '武器', value: 'weapon' },
@@ -62,7 +64,7 @@ export default function ItemListPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
 
-  const { items, loading, storyName, fetchItems, fetchStoryName, createItem, deleteItem } =
+  const { items, loading, storyName, fetchItems, fetchStoryName, createItem, deleteItem, importItems } =
     useItemStore();
 
   // 创建表单状态
@@ -81,6 +83,22 @@ export default function ItemListPage() {
       fetchItems(storyId);
     }
   }, [storyId, fetchStoryName, fetchItems]);
+
+  // ── 快速导入 ──
+  const handleQuickImport = async (data: any) => {
+    if (!storyId) return;
+    await importItems(storyId, data);
+    fetchItems(storyId);
+  };
+
+  // ── 批量导入 ──
+  const handleBatchImport = async (file: File) => {
+    if (!storyId) return;
+    const text = await file.text();
+    const data = JSON.parse(text);
+    await importItems(storyId, data);
+    fetchItems(storyId);
+  };
 
   // 创建物品
   const handleCreate = async () => {
@@ -248,30 +266,39 @@ export default function ItemListPage() {
               ))}
             </select>
           </div>
-          <button
-            onClick={() => setCreateModalOpen(true)}
-            className="btn btn-primary btn-sm"
-            style={{ 
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-1)'
-            }}
-          >
-            <svg 
-              className="w-4 h-4" 
-              fill="none" 
-              stroke="currentColor" 
-              viewBox="0 0 24 24"
+          <div className="flex items-center gap-2">
+            <ImportDropdown
+              entityName="物品"
+              onQuickImport={handleQuickImport}
+              onBatchImport={handleBatchImport}
+              promptTemplate={ITEM_IMPORT_PROMPT}
+              buttonStyle="dropdown"
+            />
+            <button
+              onClick={() => setCreateModalOpen(true)}
+              className="btn btn-primary btn-sm"
+              style={{ 
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-1)'
+              }}
             >
-              <path 
-                strokeLinecap="round" 
-                strokeLinejoin="round" 
-                strokeWidth={2} 
-                d="M12 4v16m8-8H4"
-              />
-            </svg>
-            创建物品
-          </button>
+              <svg 
+                className="w-4 h-4" 
+                fill="none" 
+                stroke="currentColor" 
+                viewBox="0 0 24 24"
+              >
+                <path 
+                  strokeLinecap="round" 
+                  strokeLinejoin="round" 
+                  strokeWidth={2} 
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              创建物品
+            </button>
+          </div>
         </div>
 
         {/* 物品列表 */}

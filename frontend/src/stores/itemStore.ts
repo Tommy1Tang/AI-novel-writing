@@ -57,6 +57,7 @@ interface ItemStore {
     itemId: string,
     data: ItemHolderUpdate
   ) => Promise<void>;
+  importItems: (storyId: string, data: any) => Promise<{ imported: number; skipped: number }>;
   clearCurrent: () => void;
 }
 
@@ -151,6 +152,14 @@ export const useItemStore = create<ItemStore>((set) => ({
         i.id === itemId ? { ...i, holder_id: result.holder_id, holder_type: result.holder_type } : i
       ),
     }));
+  },
+
+  importItems: async (storyId, data) => {
+    const result = await itemApi.import(storyId, data);
+    // 导入后刷新列表
+    const items = await itemApi.list(storyId);
+    set({ items });
+    return { imported: result.imported, skipped: result.errors?.length || 0 };
   },
 
   clearCurrent: () => {

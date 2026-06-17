@@ -86,4 +86,8 @@ export const itemApi = {
   /** 更新物品持有者 */
   updateHolder: (storyId: string, itemId: string, data: ItemHolderUpdate) =>
     api.put<{ id: string; holder_id: string | null; holder_type: string | null; updated_at: string | null }>(HOLDER(storyId, itemId), data).then((r) => r.data),
+
+  /** 批量导入物品 */
+  import: (storyId: string, data: any) =>
+    api.post<{ success: boolean; imported: number; errors: any[] }>(`${BASE(storyId)}/import`, data).then((r) => r.data),
 };

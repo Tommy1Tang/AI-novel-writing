@@ -11,10 +11,12 @@
  * - 微交互动画，提升用户体验
  */
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useCharacterStore } from '../stores/characterStore';
 import { useStoryStore } from '../stores/storyStore';
+import ImportDropdown from '../components/ImportDropdown';
+import { CHARACTER_IMPORT_PROMPT } from '../prompts/importPrompts';
 
 const CHARACTER_TYPE_OPTIONS = [
   { label: '主角', value: 'protagonist' },
@@ -39,7 +41,6 @@ const TYPE_LABEL_MAP: Record<string, string> = {
 export default function CharacterListPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
     characters,
@@ -57,9 +58,6 @@ export default function CharacterListPage() {
   const [newType, setNewType] = useState<string>('protagonist');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
-
-  // ── 导入状态 ──
-  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     if (storyId) {
@@ -106,55 +104,20 @@ export default function CharacterListPage() {
     }
   };
 
-  // ── 批量导入 ──
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setImporting(true);
-    try {
-      const result = await importCharacters(storyId!, file);
-      console.log(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
-    } catch {
-      console.error('导入失败');
-    } finally {
-      setImporting(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+  // ── 快速导入 ──
+  const handleQuickImport = async (data: any) => {
+    if (!storyId) return;
+    const result = await importCharacters(storyId, data);
+    console.log(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
+    fetchCharacters(storyId);
   };
 
-  // ── 下载角色导入模板 ──
-  const handleDownloadTemplate = () => {
-    const template = {
-      characters: [
-        {
-          name: "林远",
-          character_type: "protagonist",
-          description: "一个普通的山村少年，性格坚毅",
-          features: {
-            "feature_name": "林远",
-            "feature_age": 18,
-            "feature_gender": "男"
-          }
-        },
-        {
-          name: "清虚道人",
-          character_type: "npc",
-          description: "青云宗长老，修为高深",
-          features: {
-            "feature_name": "清虚道人",
-            "feature_age": 200,
-            "feature_gender": "男"
-          }
-        }
-      ]
-    };
-    const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = '角色导入模板.json';
-    a.click();
-    URL.revokeObjectURL(url);
+  // ── 批量导入 ──
+  const handleBatchImport = async (file: File) => {
+    if (!storyId) return;
+    const result = await importCharacters(storyId, file);
+    console.log(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
+    fetchCharacters(storyId);
   };
 
   return (
@@ -261,64 +224,13 @@ export default function CharacterListPage() {
             共 {characters.length} 个角色
           </span>
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleDownloadTemplate}
-              className="btn btn-ghost btn-sm"
-              style={{ 
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-1)',
-                color: 'var(--color-text-secondary)'
-              }}
-            >
-              <svg 
-                className="w-4 h-4" 
-                fill="none" 
-                stroke="currentColor" 
-                viewBox="0 0 24 24"
-              >
-                <path 
-                  strokeLinecap="round" 
-                  strokeLinejoin="round" 
-                  strokeWidth={2} 
-                  d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                />
-              </svg>
-              下载模板
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,.csv"
-              className="hidden"
-              onChange={handleImport}
+            <ImportDropdown
+              entityName="角色"
+              onQuickImport={handleQuickImport}
+              onBatchImport={handleBatchImport}
+              promptTemplate={CHARACTER_IMPORT_PROMPT}
+              buttonStyle="dropdown"
             />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={importing}
-              className={`btn btn-ghost btn-sm ${importing ? 'btn-loading' : ''}`}
-              style={{ 
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-1)',
-                color: 'var(--color-text-secondary)'
-              }}
-            >
-              <svg 
-                className="w-4 h-4" 
-                fill="none" 
-                stroke="currentColor" 
-                viewBox="0 0 24 24"
-              >
-                <path 
-                  strokeLinecap="round" 
-                  strokeLinejoin="round" 
-                  strokeWidth={2} 
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                />
-              </svg>
-              批量导入
-            </button>
             <button
               onClick={() => setCreateModalOpen(true)}
               className="btn btn-primary btn-sm"

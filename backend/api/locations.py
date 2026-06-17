@@ -421,92 +421,75 @@ async def import_locations(story_id: str, data: dict):
     """
     批量导入场景
 
-    支持 JSON 格式批量导入，支持场景间相互引用（parent_id）。
+    支持 JSON 格式批量导入场景，每个场景可以附带嵌套特征组。
+    特征组和特征会自动创建。
 
     Args:
         story_id: 故事 ID
-        data: {"locations": [{"name": "...", "parent_id": "...", ...}]}
+        data: 导入数据，格式：
+            {
+                "locations": [
+                    {
+                        "name": "青石村",
+                        "description": "村庄描述",
+                        "type": "village",
+                        "feature_groups": {
+                            "地理信息": {
+                                "位置": "东域",
+                                "气候": "温带"
+                            },
+                            "建筑": {
+                                "数量": 100,
+                                "类型": "民居"
+                            }
+                        }
+                    }
+                ]
+            }
 
     Returns:
         {"success": bool, "imported": int, "errors": [...]}
     """
+    from modules.common.import_utils import import_entities_with_features
+    
     session = get_session(story_id)
-    errors = []
-    imported = 0
-
     try:
-        locations_data = data.get("locations", [])
-
-        # 预加载特征定义用于校验
-        feature_defs = session.query(FeatureDefinition).filter(
-            FeatureDefinition.story_id == story_id
-        ).all()
-        valid_feature_paths = {fd.id for fd in feature_defs}
-
-        # 预加载现有场景 ID
+        # 预加载现有场景 ID（用于校验 parent_id）
         existing_locations = session.query(Location).filter(
             Location.story_id == story_id
         ).all()
         valid_parent_ids = {loc.id for loc in existing_locations}
-
-        # 记录本次导入中创建的 ID（用于相互引用校验）
+        
+        # 记录本次导入中创建的 ID
         created_ids = set()
-
-        for i, loc_data in enumerate(locations_data):
-            try:
-                if not loc_data.get("name"):
-                    errors.append({"index": i, "message": "name is required"})
-                    continue
-
-                # 校验 parent_id
-                parent_id = loc_data.get("parent_id")
-                if parent_id and parent_id not in valid_parent_ids and parent_id not in created_ids:
-                    errors.append({"index": i, "message": f"Parent location {parent_id} not found"})
-                    continue
-
-                location_id = loc_data.get("id", generate_id())
-
-                location = Location(
-                    id=location_id,
-                    story_id=story_id,
-                    name=loc_data.get("name"),
-                    parent_id=parent_id,
-                    description=loc_data.get("description"),
-                    type=loc_data.get("type"),
-                    open_hours=json.dumps(loc_data.get("open_hours"), ensure_ascii=False) if loc_data.get("open_hours") else None
-                )
-                session.add(location)
-                created_ids.add(location_id)
-
-                # 处理特征值
-                features = loc_data.get("features", [])
-                for f in features:
-                    feature_path = f.get("feature_path")
-                    if feature_path and feature_path not in valid_feature_paths:
-                        errors.append({"index": i, "message": f"Feature {feature_path} not found"})
-                        continue
-
-                    feature = EntityFeature(
-                        id=generate_id(),
-                        story_id=story_id,
-                        entity_type="location",
-                        entity_id=location_id,
-                        feature_path=feature_path,
-                        feature_value=json.dumps(f.get("feature_value"), ensure_ascii=False) if f.get("feature_value") is not None else None
-                    )
-                    session.add(feature)
-
-                imported += 1
-            except Exception as e:
-                errors.append({"index": i, "message": str(e)})
-
-        session.commit()
-
-        return {
-            "success": len(errors) == 0,
-            "imported": imported,
-            "errors": errors
-        }
+        
+        def create_location(**kwargs):
+            parent_id = kwargs.get("parent_id")
+            if parent_id and parent_id not in valid_parent_ids and parent_id not in created_ids:
+                raise ValueError(f"Parent location {parent_id} not found")
+            
+            location_id = kwargs.get("id", generate_id())
+            created_ids.add(location_id)
+            
+            return Location(
+                id=location_id,
+                story_id=story_id,
+                name=kwargs.get("name"),
+                parent_id=parent_id,
+                description=kwargs.get("description"),
+                type=kwargs.get("type"),
+                open_hours=json.dumps(kwargs.get("open_hours"), ensure_ascii=False) if kwargs.get("open_hours") else None,
+            )
+        
+        result = import_entities_with_features(
+            session=session,
+            story_id=story_id,
+            entity_type="location",
+            entities_data=data.get("locations", []),
+            create_entity_func=create_location,
+        )
+        
+        return result
     except Exception as e:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(e))

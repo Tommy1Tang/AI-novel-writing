@@ -439,3 +439,67 @@ async def update_item_holder(story_id: str, item_id: str, data: dict):
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         session.close()
+
+
+@router.post("/import")
+async def import_items(story_id: str, data: dict):
+    """
+    批量导入物品
+
+    支持 JSON 格式批量导入物品，每个物品可以附带嵌套特征组。
+    特征组和特征会自动创建。
+
+    Args:
+        story_id: 故事 ID
+        data: 导入数据，格式：
+            {
+                "items": [
+                    {
+                        "name": "青锋剑",
+                        "description": "一把锋利的长剑",
+                        "type": "weapon",
+                        "feature_groups": {
+                            "基础属性": {
+                                "品质": "精良",
+                                "耐久": 100
+                            },
+                            "效果": {
+                                "攻击力": 50,
+                                "特殊效果": "无"
+                            }
+                        }
+                    }
+                ]
+            }
+
+    Returns:
+        {"success": bool, "imported": int, "errors": [...]}
+    """
+    from modules.common.import_utils import import_entities_with_features
+    
+    session = get_session(story_id)
+    try:
+        def create_item(**kwargs):
+            return Item(
+                story_id=story_id,
+                name=kwargs.get("name"),
+                description=kwargs.get("description"),
+                type=kwargs.get("type"),
+                holder_id=kwargs.get("holder_id"),
+                holder_type=kwargs.get("holder_type"),
+            )
+        
+        result = import_entities_with_features(
+            session=session,
+            story_id=story_id,
+            entity_type="item",
+            entities_data=data.get("items", []),
+            create_entity_func=create_item,
+        )
+        
+        return result
+    except Exception as e:
+        session.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        session.close()

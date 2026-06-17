@@ -388,87 +388,59 @@ async def import_characters(story_id: str, data: dict):
     """
     批量导入角色
 
-    支持 JSON 格式批量导入角色，每个角色可以附带特征值。
-    特征值会校验特征定义是否存在。
+    支持 JSON 格式批量导入角色，每个角色可以附带嵌套特征组。
+    特征组和特征会自动创建。
 
     Args:
         story_id: 故事 ID
         data: 导入数据，格式：
-            {"characters": [{"name": "...", "type": "...", "features": [...]}]}
+            {
+                "characters": [
+                    {
+                        "name": "林远",
+                        "type": "protagonist",
+                        "description": "角色描述",
+                        "feature_groups": {
+                            "基础信息": {
+                                "姓名": "林远",
+                                "年龄": 18
+                            },
+                            "外貌": {
+                                "头部": {
+                                    "发型": "短发",
+                                    "发色": "黑色"
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
 
     Returns:
         {"success": bool, "imported": int, "errors": [...]}
     """
+    from modules.common.import_utils import import_entities_with_features
+    
     session = get_session(story_id)
-    errors = []
-    imported = 0
-
     try:
-        characters_data = data.get("characters", [])
-
-        # 预加载特征定义用于校验
-        feature_defs = session.query(FeatureDefinition).filter(
-            FeatureDefinition.story_id == story_id
-        ).all()
-        valid_feature_paths = {fd.id for fd in feature_defs}
-
-        for i, char_data in enumerate(characters_data):
-            try:
-                # 验证必填字段
-                if not char_data.get("name"):
-                    errors.append({"index": i, "message": "name is required"})
-                    continue
-
-                # 创建角色
-                character = Character(
-                    id=generate_id(),
-                    story_id=story_id,
-                    name=char_data.get("name"),
-                    type=char_data.get("type", "npc"),
-                    description=char_data.get("description"),
-                    system_prompt=char_data.get("system_prompt"),
-                    status=char_data.get("status", "active")
-                )
-                session.add(character)
-
-                # 处理特征值
-                features_data = char_data.get("features", [])
-                for fd in features_data:
-                    feature_path = fd.get("feature_path")
-                    feature_value = fd.get("feature_value")
-
-                    if not feature_path:
-                        continue
-
-                    # 校验特征定义是否存在
-                    if feature_path not in valid_feature_paths:
-                        errors.append({
-                            "index": i,
-                            "message": f"Feature '{feature_path}' not found in feature_definitions"
-                        })
-                        continue
-
-                    entity_feature = EntityFeature(
-                        id=generate_id(),
-                        story_id=story_id,
-                        entity_type="character",
-                        entity_id=character.id,
-                        feature_path=feature_path,
-                        feature_value=json.dumps(feature_value, ensure_ascii=False)
-                    )
-                    session.add(entity_feature)
-
-                imported += 1
-            except Exception as e:
-                errors.append({"index": i, "message": str(e)})
-
-        session.commit()
-
-        return {
-            "success": len(errors) == 0,
-            "imported": imported,
-            "errors": errors
-        }
+        def create_character(**kwargs):
+            return Character(
+                type=kwargs.get("type", "npc"),
+                system_prompt=kwargs.get("system_prompt"),
+                status=kwargs.get("status", "active"),
+                **{k: v for k, v in kwargs.items() 
+                   if k not in ["type", "system_prompt", "status"]}
+            )
+        
+        result = import_entities_with_features(
+            session=session,
+            story_id=story_id,
+            entity_type="character",
+            entities_data=data.get("characters", []),
+            create_entity_func=create_character,
+        )
+        
+        return result
     except Exception as e:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(e))

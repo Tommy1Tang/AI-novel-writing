@@ -17,6 +17,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useStoryStore } from '../stores/storyStore';
 import { useLocationStore } from '../stores/locationStore';
 import type { Location, CreateLocationPayload } from '../api/locationApi';
+import ImportDropdown from '../components/ImportDropdown';
+import { LOCATION_IMPORT_PROMPT } from '../prompts/importPrompts';
 
 /** 场景类型映射 */
 const LOCATION_TYPE_MAP: Record<string, { label: string; color: string; bgColor: string }> = {
@@ -212,8 +214,6 @@ export default function LocationListPage() {
   const [newDesc, setNewDesc] = useState('');
   const [newParentId, setNewParentId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [importText, setImportText] = useState('');
 
   useEffect(() => {
     if (storyId) {
@@ -261,20 +261,21 @@ export default function LocationListPage() {
     }
   }, [storyId, deleteLocation]);
 
-  const handleImport = useCallback(async () => {
-    if (!importText.trim() || !storyId) {
-      return;
-    }
-    try {
-      const parsed = JSON.parse(importText);
-      const locations: CreateLocationPayload[] = Array.isArray(parsed) ? parsed : [parsed];
-      await importLocations(storyId, locations);
-      setImportModalOpen(false);
-      setImportText('');
-    } catch {
-      console.error('导入失败');
-    }
-  }, [importText, storyId, importLocations]);
+  // ── 快速导入 ──
+  const handleQuickImport = useCallback(async (data: any) => {
+    if (!storyId) return;
+    await importLocations(storyId, data.locations || [data]);
+    fetchLocationTree(storyId);
+  }, [storyId, importLocations, fetchLocationTree]);
+
+  // ── 批量导入 ──
+  const handleBatchImport = useCallback(async (file: File) => {
+    if (!storyId) return;
+    const text = await file.text();
+    const data = JSON.parse(text);
+    await importLocations(storyId, data.locations || [data]);
+    fetchLocationTree(storyId);
+  }, [storyId, importLocations, fetchLocationTree]);
 
   // 统计场景数量
   const totalCount = useMemo(() => {
@@ -394,31 +395,13 @@ export default function LocationListPage() {
             共 {totalCount} 个场景
           </span>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setImportModalOpen(true)}
-              className="btn btn-ghost btn-sm"
-              style={{ 
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-1)',
-                color: 'var(--color-text-secondary)'
-              }}
-            >
-              <svg 
-                className="w-4 h-4" 
-                fill="none" 
-                stroke="currentColor" 
-                viewBox="0 0 24 24"
-              >
-                <path 
-                  strokeLinecap="round" 
-                  strokeLinejoin="round" 
-                  strokeWidth={2} 
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                />
-              </svg>
-              导入
-            </button>
+            <ImportDropdown
+              entityName="场景"
+              onQuickImport={handleQuickImport}
+              onBatchImport={handleBatchImport}
+              promptTemplate={LOCATION_IMPORT_PROMPT}
+              buttonStyle="dropdown"
+            />
             <button
               onClick={() => setCreateModalOpen(true)}
               className="btn btn-primary btn-sm"
