@@ -292,6 +292,34 @@ def build_system_prompt(context: dict) -> str:
                 f"### {t.name}（{t.category}）\n{t.content}"
                 for t in templates
             ])
+        
+        # 读取角色记忆（活跃状态，按重要性排序）
+        memory_info = ""
+        if characters:
+            character_ids = [c['id'] for c in characters]
+            memories = session.query(CharacterMemory).filter(
+                CharacterMemory.story_id == story_id,
+                CharacterMemory.character_id.in_(character_ids),
+                CharacterMemory.status == "active"
+            ).order_by(CharacterMemory.importance.desc()).all()
+            
+            if memories:
+                # 按角色分组
+                memories_by_char = {}
+                for m in memories:
+                    char_name = next((c['name'] for c in characters if c['id'] == m.character_id), '未知')
+                    if char_name not in memories_by_char:
+                        memories_by_char[char_name] = []
+                    memories_by_char[char_name].append(m)
+                
+                memory_lines = []
+                for char_name, char_memories in memories_by_char.items():
+                    memory_lines.append(f"### {char_name}")
+                    for m in char_memories[:5]:  # 每个角色最多 5 条记忆
+                        tags_str = f"（标签：{', '.join(json.loads(m.tags))}）" if m.tags else ""
+                        memory_lines.append(f"- {m.content}（重要性：{m.importance}）{tags_str}")
+                
+                memory_info = "\n".join(memory_lines)
     finally:
         session.close()
 
@@ -322,6 +350,13 @@ def build_system_prompt(context: dict) -> str:
         prompt_parts.append("""
 ## 写作参考模板
 {template_info}""".format(template_info=template_info))
+
+    if memory_info:
+        prompt_parts.append("""
+## 角色记忆
+以下是角色的重要记忆，请在生成内容时保持与这些记忆的一致性：
+
+{memory_info}""".format(memory_info=memory_info))
 
     prompt_parts.append("""
 ## 章节生成要求
