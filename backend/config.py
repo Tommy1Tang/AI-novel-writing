@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     CHROMA_PERSIST_DIR: str = "./data/chroma"  # ChromaDB 持久化目录
 
     # ==================== 章节生成参数配置 ====================
-    CHAPTER_TOKEN_BUDGET: int = 8000    # 章节上下文的 token 预算上限
+    CHAPTER_TOKEN_BUDGET: int = 10000   # 章节上下文的 token 预算上限
     MAX_RECENT_SUMMARIES: int = 3       # 最多加载的最近章节数量
     MAX_MEMORY_RESULTS: int = 5         # 向量检索返回的最大记忆条数
 

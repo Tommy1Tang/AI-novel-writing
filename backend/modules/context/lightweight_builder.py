@@ -1,0 +1,433 @@
+"""
+轻量级上下文构建模块
+
+本模块实现了按需加载的上下文构建策略，是 ContextBuilder 的轻量级版本。
+
+核心理念：
+- 索引/目录常驻 System Prompt（轻量）
+- 完整内容通过工具按需加载（重量）
+
+与 ContextBuilder 的区别：
+- ContextBuilder：全量加载所有信息，一次性注入
+- LightweightContextBuilder：只加载摘要，详细信息通过工具按需获取
+
+使用示例：
+    builder = LightweightContextBuilder("story-123")
+    context = builder.build_context("写一个开篇章节")
+    # context 包含摘要信息，用于组装 System Prompt
+    # 详细信息通过工具按需获取
+"""
+
+import json
+import logging
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from config import settings
+from modules.common.database import get_session
+from modules.common.models import (
+    Character,
+    CharacterMemory,
+    Chapter,
+    EntityFeature,
+    Foreshadow,
+    Location,
+    Item,
+    Quest,
+    Story,
+    WritingRule,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class LightweightContextBuilder:
+    """
+    轻量级上下文构建器
+
+    复用 ContextBuilder 的数据加载逻辑，
+    但只输出摘要，详细信息通过工具按需获取。
+
+    Args:
+        story_id: 故事 ID
+    """
+
+    def __init__(self, story_id: str):
+        """
+        初始化轻量级上下文构建器
+
+        Args:
+            story_id: 故事 ID
+        """
+        self.story_id = story_id
+        self.session: Session = get_session(story_id)
+        self.token_budget: int = settings.CHAPTER_TOKEN_BUDGET
+        self.max_recent_summaries: int = settings.MAX_RECENT_SUMMARIES
+
+    def build_context(self, author_prompt: str) -> Dict[str, Any]:
+        """
+        构建轻量级上下文
+
+        只返回摘要信息，用于组装 System Prompt。
+        详细信息通过工具按需获取。
+
+        Args:
+            author_prompt: 作者输入的编写指令
+
+        Returns:
+            上下文字典，包含摘要信息
+        """
+        context = {}
+
+        try:
+            # 1. 故事基本信息（必读）
+            story = self.session.query(Story).filter(Story.id == self.story_id).first()
+            if story:
+                context["story_name"] = story.name or ""
+                context["story_description"] = story.description or ""
+
+            # 2. 主角摘要（必读，只取名称和简短描述）
+            protagonist = self._get_protagonist_summary()
+            if protagonist:
+                context["protagonist"] = protagonist
+
+            # 3. 当前场景摘要（必读，只取名称）
+            current_location = self._get_current_location_summary()
+            if current_location:
+                context["current_location"] = current_location
+
+            # 4. 活跃角色列表（必读，只取名称，最多10个）
+            context["active_characters"] = self._get_active_characters_summary()
+
+            # 5. 最近章节摘要（必读，控制在 token 预算内）
+            context["recent_chapters"] = self._get_recent_chapters_summary()
+
+            # 6. 规则索引（按需，只取名称和分类）
+            context["rules_index"] = self._get_rules_index()
+
+            # 7. 记忆索引（按需，角色名 + 记忆数量）
+            context["memory_index"] = self._get_memory_index()
+
+            # 8. 伏笔摘要（按需，只取数量统计）
+            context["foreshadows_summary"] = self._get_foreshadows_summary()
+
+            # 9. 任务摘要（按需，只取数量统计）
+            context["quests_summary"] = self._get_quests_summary()
+
+            # 10. 物品摘要（按需，只取数量）
+            context["items_summary"] = self._get_items_summary()
+
+        except Exception as e:
+            logger.error(f"构建轻量级上下文失败: {e}", exc_info=True)
+            raise
+
+        finally:
+            self.session.close()
+
+        return context
+
+    # ------------------------------------------------------------------
+    # 内部方法：获取摘要信息
+    # ------------------------------------------------------------------
+
+    def _get_protagonist_summary(self) -> Optional[Dict[str, Any]]:
+        """
+        获取主角摘要（只取名称和简短描述）
+
+        Returns:
+            主角摘要字典，包含 id, name, description
+        """
+        protagonist = (
+            self.session.query(Character)
+            .filter(
+                Character.story_id == self.story_id,
+                Character.type == "protagonist",
+                Character.status == "active",
+            )
+            .first()
+        )
+
+        if not protagonist:
+            return None
+
+        return {
+            "id": protagonist.id,
+            "name": protagonist.name,
+            "description": protagonist.description[:100] if protagonist.description else "",
+        }
+
+    def _get_current_location_summary(self) -> Optional[Dict[str, Any]]:
+        """
+        获取当前场景摘要（只取名称）
+
+        Returns:
+            场景摘要字典，包含 id, name
+        """
+        location = (
+            self.session.query(Location)
+            .filter(Location.story_id == self.story_id)
+            .order_by(Location.updated_at.desc())
+            .first()
+        )
+
+        if not location:
+            return None
+
+        return {
+            "id": location.id,
+            "name": location.name,
+        }
+
+    def _get_active_characters_summary(self) -> List[Dict[str, Any]]:
+        """
+        获取活跃角色列表（只取名称，最多10个）
+
+        Returns:
+            角色摘要列表，每项包含 id, name
+        """
+        characters = (
+            self.session.query(Character)
+            .filter(
+                Character.story_id == self.story_id,
+                Character.status == "active",
+                Character.type != "protagonist",
+            )
+            .limit(10)
+            .all()
+        )
+
+        return [{"id": c.id, "name": c.name} for c in characters]
+
+    def _get_recent_chapters_summary(self) -> List[Dict[str, Any]]:
+        """
+        获取最近章节摘要（控制在 token 预算内）
+
+        Returns:
+            章节摘要列表，按章节号正序排列
+        """
+        chapters = (
+            self.session.query(Chapter)
+            .filter(
+                Chapter.story_id == self.story_id,
+                Chapter.status.in_(["saved", "published"]),
+            )
+            .order_by(Chapter.chapter_number.desc())
+            .limit(self.max_recent_summaries)
+            .all()
+        )
+
+        result = []
+        token_budget = int(self.token_budget * 0.3)  # 30% 给最近章节
+        used_tokens = 0
+
+        for ch in chapters:
+            summary = ch.summary or ""
+            ending = ""
+
+            # 最后一章提取结尾段落
+            if ch.content and ch == chapters[0]:
+                ending = self._extract_ending_paragraph(ch.content)
+
+            item_tokens = self._estimate_tokens(summary + ending)
+            if used_tokens + item_tokens > token_budget:
+                break
+
+            result.append(
+                {
+                    "chapter_number": ch.chapter_number,
+                    "title": ch.title or f"第{ch.chapter_number}章",
+                    "summary": summary,
+                    "ending_paragraph": ending,
+                }
+            )
+            used_tokens += item_tokens
+
+        # 按章节号正序排列
+        result.sort(key=lambda c: c["chapter_number"])
+        return result
+
+    def _extract_ending_paragraph(self, content: str, max_chars: int = 500) -> str:
+        """
+        提取章节结尾段落
+
+        Args:
+            content: 章节内容
+            max_chars: 最大字符数
+
+        Returns:
+            结尾段落文本
+        """
+        if not content:
+            return ""
+        paragraphs = [p.strip() for p in content.split("\n") if p.strip()]
+        if not paragraphs:
+            return ""
+        ending = paragraphs[-1]
+        if len(ending) > max_chars:
+            ending = ending[-max_chars:]
+        return ending
+
+    def _estimate_tokens(self, text: str) -> int:
+        """
+        估算文本的 token 数量
+
+        使用简化的估算规则：
+        - 中文字符：1 字 ≈ 2 tokens
+        - 其他字符（英文、标点等）：4 字符 ≈ 1 token
+        """
+        if not text:
+            return 0
+        cn_chars = sum(1 for c in text if "\u4e00" <= c <= "\u9fff")
+        other_chars = len(text) - cn_chars
+        return cn_chars * 2 + max(1, other_chars // 4)
+
+    def _get_rules_index(self) -> str:
+        """
+        获取规则索引（只取名称和分类）
+
+        Returns:
+            规则索引字符串，格式如：
+            - [style] 文风要求
+            - [world] 修仙体系
+        """
+        rules = (
+            self.session.query(WritingRule)
+            .filter(
+                WritingRule.story_id == self.story_id,
+                WritingRule.is_active == True,
+            )
+            .all()
+        )
+
+        if not rules:
+            return ""
+
+        index_lines = []
+        for rule in rules:
+            index_lines.append(f"- [{rule.category}] {rule.name}")
+
+        return "\n".join(index_lines)
+
+    def _get_memory_index(self) -> str:
+        """
+        获取记忆索引（角色名 + 记忆数量）
+
+        Returns:
+            记忆索引字符串，格式如：
+            - 林远（5条记忆）
+            - 清虚道人（3条记忆）
+        """
+        characters = (
+            self.session.query(Character)
+            .filter(
+                Character.story_id == self.story_id,
+                Character.status == "active",
+            )
+            .all()
+        )
+
+        if not characters:
+            return ""
+
+        index_lines = []
+        for char in characters:
+            memory_count = (
+                self.session.query(CharacterMemory)
+                .filter(
+                    CharacterMemory.story_id == self.story_id,
+                    CharacterMemory.character_id == char.id,
+                    CharacterMemory.status == "active",
+                )
+                .count()
+            )
+            if memory_count > 0:
+                index_lines.append(f"- {char.name}（{memory_count}条记忆）")
+
+        return "\n".join(index_lines) if index_lines else ""
+
+    def _get_foreshadows_summary(self) -> Dict[str, int]:
+        """
+        获取伏笔摘要（只取数量统计）
+
+        Returns:
+            伏笔摘要字典，包含 pending, ready, activated, total
+        """
+        pending = (
+            self.session.query(Foreshadow)
+            .filter(
+                Foreshadow.story_id == self.story_id,
+                Foreshadow.status == "pending",
+            )
+            .count()
+        )
+        ready = (
+            self.session.query(Foreshadow)
+            .filter(
+                Foreshadow.story_id == self.story_id,
+                Foreshadow.status == "ready",
+            )
+            .count()
+        )
+        activated = (
+            self.session.query(Foreshadow)
+            .filter(
+                Foreshadow.story_id == self.story_id,
+                Foreshadow.status == "activated",
+            )
+            .count()
+        )
+
+        return {
+            "pending": pending,
+            "ready": ready,
+            "activated": activated,
+            "total": pending + ready + activated,
+        }
+
+    def _get_quests_summary(self) -> Dict[str, int]:
+        """
+        获取任务摘要（只取数量统计）
+
+        Returns:
+            任务摘要字典，包含 active, ready, total
+        """
+        active = (
+            self.session.query(Quest)
+            .filter(
+                Quest.story_id == self.story_id,
+                Quest.status == "active",
+            )
+            .count()
+        )
+        ready = (
+            self.session.query(Quest)
+            .filter(
+                Quest.story_id == self.story_id,
+                Quest.status == "ready",
+            )
+            .count()
+        )
+
+        return {
+            "active": active,
+            "ready": ready,
+            "total": active + ready,
+        }
+
+    def _get_items_summary(self) -> Dict[str, int]:
+        """
+        获取物品摘要（只取数量）
+
+        Returns:
+            物品摘要字典，包含 total
+        """
+        total = (
+            self.session.query(Item)
+            .filter(Item.story_id == self.story_id)
+            .count()
+        )
+
+        return {
+            "total": total,
+        }

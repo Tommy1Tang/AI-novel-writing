@@ -5,25 +5,29 @@
 
 核心流程：
 1. 用户发送编写指令
-2. 系统构建写作上下文（角色、场景、章节历史等）
-3. 调用 LLM 流式生成章节内容
-4. 保存章节为草稿状态
-5. 用户确认后，提取新实体（角色、场景、物品）并保存
+2. 系统构建轻量级上下文（摘要信息）
+3. 组装 System Prompt（分段组装 + 工具定义）
+4. Agent Loop：LLM 可主动调用工具获取详细信息
+5. 生成章节内容（流式输出）
+6. 保存章节为草稿状态
+7. 用户确认后，提取新实体（角色、场景、物品）并保存
 
 API 端点：
-- POST /chat: 故事编写对话（流式输出）
+- POST /chat: 故事编写对话（流式输出，支持工具调用）
 - POST /chat/confirm: 确认保存章节（提取实体）
 - POST /chat/regenerate: 重新生成章节
 
 技术细节：
 - 使用 SSE（Server-Sent Events）实现流式输出
+- 支持 Agent Loop（LLM 可主动调用工具）
+- 工具调用次数限制（防止无限循环）
 - 对话上下文存储在内存中（生产环境应使用 Redis）
 """
 
 import json
 import logging
 import asyncio
-from typing import Optional, AsyncGenerator
+from typing import Optional, AsyncGenerator, List, Dict, Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -35,6 +39,9 @@ from modules.common.models import (
 )
 from modules.common.utils import generate_id
 from modules.llm import llm_client
+from modules.context.lightweight_builder import LightweightContextBuilder
+from modules.context.prompt_assembler import assemble_system_prompt
+from modules.context.story_tools import STORY_TOOLS, StoryToolHandlers
 import os
 
 logger = logging.getLogger(__name__)
@@ -635,19 +642,56 @@ def get_next_chapter_number(session, story_id: str) -> int:
     return (last_chapter.chapter_number + 1) if last_chapter else 1
 
 
+# ==================== 上下文压缩 ====================
+
+def _compact_history(history: List[Dict[str, Any]], max_messages: int = 20) -> List[Dict[str, Any]]:
+    """
+    简化版上下文压缩
+
+    策略：保留头部（初始上下文）和尾部（当前工作），中间裁掉
+
+    Args:
+        history: 对话历史列表
+        max_messages: 最大消息数
+
+    Returns:
+        压缩后的对话历史
+    """
+    if len(history) <= max_messages:
+        return history
+
+    keep_head, keep_tail = 3, max_messages - 3
+    head = history[:keep_head]
+    tail = history[-keep_tail:]
+
+    # 中间部分生成摘要
+    middle = history[keep_head:-keep_tail]
+    summary = f"[已省略 {len(middle)} 条消息]"
+
+    return head + [{"role": "user", "content": summary}] + tail
+
+
+# ==================== Agent Loop 配置 ====================
+
+# 工具调用次数限制（防止无限循环）
+MAX_TOOL_CALLS = 5
+
+
 # ==================== API 端点 ====================
 
 @router.post("/chat")
 async def story_chat(story_id: str, request: ChatRequest):
     """
-    故事编写对话（流式输出）
+    故事编写对话（流式输出，支持工具调用）
 
-    接收用户的编写指令，调用 LLM 流式生成章节内容。
-    生成完成后自动保存为草稿状态。
+    接收用户的编写指令，通过 Agent Loop 生成章节内容。
+    LLM 可以主动调用工具获取角色、场景、记忆等详细信息。
 
     流式输出格式（SSE）：
     - data: {"type": "content", "content": "..."}  -- 文本片段
-    - data: {"type": "done", "chapter_id": "...", "word_count": N}  -- 完成
+    - data: {"type": "tool_call", "name": "...", "input": {...}}  -- 工具调用
+    - data: {"type": "tool_result", "name": "...", "result": "..."}  -- 工具结果
+    - data: {"type": "done", "word_count": N, "conversation_id": "..."}  -- 完成
     - data: {"type": "error", "message": "..."}  -- 错误
 
     Args:
@@ -662,43 +706,129 @@ async def story_chat(story_id: str, request: ChatRequest):
     if conversation_id not in _conversation_contexts:
         _conversation_contexts[conversation_id] = []
 
-    # 构建写作上下文和系统提示词
-    context = await build_writing_context(story_id, conversation_id)
-    system_prompt = build_system_prompt(context)
+    # 构建轻量级上下文
+    builder = LightweightContextBuilder(story_id)
+    context = builder.build_context(request.message)
+
+    # 组装 System Prompt（包含工具定义）
+    system_prompt = assemble_system_prompt(context, tools=STORY_TOOLS)
+
+    # 初始化工具处理器
+    tool_handlers = StoryToolHandlers(story_id)
 
     async def event_generator() -> AsyncGenerator[str, None]:
-        """SSE 事件生成器"""
+        """SSE 事件生成器（Agent Loop）"""
         full_content = ""
+        tool_call_count = 0
 
         try:
-            # 流式生成内容
-            async for chunk in generate_chapter_stream(
-                system_prompt,
-                request.message,
-                _conversation_contexts[conversation_id]
-            ):
-                if chunk["type"] == "content":
-                    full_content += chunk["content"]
-                    yield f"data: {json.dumps({'type': 'content', 'content': chunk['content']})}\n\n"
-                elif chunk["type"] == "error":
-                    yield f"data: {json.dumps({'type': 'error', 'message': chunk['message']})}\n\n"
-                    return
+            # 组装初始 messages
+            messages = [{"role": "system", "content": system_prompt}]
 
-            # 更新对话历史
+            # 添加对话历史（压缩后）
+            history = _conversation_contexts[conversation_id]
+            history = _compact_history(history, max_messages=20)
+            messages.extend(history)
+
+            # 添加用户指令
+            messages.append({"role": "user", "content": request.message})
+
+            # ═══════════════════════════════════════════════
+            #  Agent Loop
+            # ═══════════════════════════════════════════════
+            while True:
+                # 调用 LLM（支持工具调用）
+                response = await llm_client.chat(
+                    messages=messages,
+                    tools=STORY_TOOLS,
+                    tool_choice="auto",
+                    temperature=0.7,
+                    max_tokens=4096,
+                )
+
+                # 检查是否有工具调用
+                tool_calls = response.get("tool_calls")
+                if tool_calls:
+                    # 检查工具调用次数限制
+                    tool_call_count += len(tool_calls)
+                    if tool_call_count > MAX_TOOL_CALLS:
+                        # 超过限制，强制返回
+                        yield f"data: {json.dumps({'type': 'warning', 'message': f'已达到工具调用次数上限（{MAX_TOOL_CALLS}次），基于已有信息生成内容。'})}\n\n"
+                        # 重新调用 LLM，不使用工具
+                        response = await llm_client.chat(
+                            messages=messages,
+                            tools=None,
+                            temperature=0.7,
+                            max_tokens=4096,
+                        )
+                        # 处理最终响应
+                        if response.get("content"):
+                            full_content = response["content"]
+                            yield f"data: {json.dumps({'type': 'content', 'content': full_content})}\n\n"
+                        break
+
+                    # 添加 assistant 消息（包含工具调用）
+                    assistant_message = {
+                        "role": "assistant",
+                        "content": response.get("content", ""),
+                        "tool_calls": tool_calls,
+                    }
+                    messages.append(assistant_message)
+
+                    # 如果有文本内容，也输出
+                    if response.get("content"):
+                        yield f"data: {json.dumps({'type': 'content', 'content': response['content']})}\n\n"
+
+                    # 执行工具调用
+                    for tool_call in tool_calls:
+                        tool_name = tool_call["function"]["name"]
+                        tool_input = json.loads(tool_call["function"]["arguments"])
+
+                        # 通知前端工具调用
+                        yield f"data: {json.dumps({'type': 'tool_call', 'name': tool_name, 'input': tool_input})}\n\n"
+
+                        # 执行工具
+                        tool_result = tool_handlers.handle_tool_call(tool_name, tool_input)
+
+                        # 通知前端工具结果
+                        yield f"data: {json.dumps({'type': 'tool_result', 'name': tool_name, 'result': tool_result[:500]})}\n\n"
+
+                        # 添加工具结果到 messages
+                        tool_result_message = {
+                            "role": "tool",
+                            "tool_call_id": tool_call["id"],
+                            "content": tool_result,
+                        }
+                        messages.append(tool_result_message)
+
+                    # 继续循环，让 LLM 处理工具结果
+                    continue
+
+                # 没有工具调用，处理最终响应
+                if response.get("content"):
+                    full_content = response["content"]
+                    yield f"data: {json.dumps({'type': 'content', 'content': full_content})}\n\n"
+
+                # 退出循环
+                break
+
+            # ═══════════════════════════════════════════════
+            #  更新对话历史
+            # ═══════════════════════════════════════════════
             _conversation_contexts[conversation_id].append({
                 "role": "user",
-                "content": request.message
+                "content": request.message,
             })
             _conversation_contexts[conversation_id].append({
                 "role": "assistant",
-                "content": full_content
+                "content": full_content,
             })
 
             # 发送完成事件（不创建章节，等待用户确认）
             yield f"data: {json.dumps({'type': 'done', 'word_count': len(full_content), 'conversation_id': conversation_id})}\n\n"
 
         except Exception as e:
-            logger.error(f"Chat generation failed: {e}")
+            logger.error(f"Chat generation failed: {e}", exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(
@@ -707,8 +837,8 @@ async def story_chat(story_id: str, request: ChatRequest):
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
-        }
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
