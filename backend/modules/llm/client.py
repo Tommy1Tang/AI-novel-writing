@@ -168,9 +168,27 @@ class LLMClient:
             "stream": stream,
         }
 
-        # 添加工具调用配置
+        # 添加工具调用配置（转换 Anthropic 格式为 OpenAI 格式）
         if tools:
-            payload["tools"] = tools
+            converted_tools = []
+            for tool in tools:
+                if "input_schema" in tool:
+                    # Anthropic 格式 -> OpenAI 格式
+                    converted_tools.append({
+                        "type": "function",
+                        "function": {
+                            "name": tool["name"],
+                            "description": tool.get("description", ""),
+                            "parameters": tool["input_schema"]
+                        }
+                    })
+                elif "function" in tool:
+                    # 已经是 OpenAI 格式
+                    converted_tools.append(tool)
+                else:
+                    # 未知格式，直接传递
+                    converted_tools.append(tool)
+            payload["tools"] = converted_tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
 
