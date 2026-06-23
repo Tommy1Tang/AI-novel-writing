@@ -429,7 +429,7 @@ curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
 
 ### 导入角色
 
-支持 JSON 格式批量导入角色：
+支持 JSON 格式批量导入角色，使用 `feature_groups` 嵌套格式：
 
 ```json
 {
@@ -438,18 +438,85 @@ curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
       "name": "林远",
       "type": "protagonist",
       "description": "一个普通的山村少年",
-      "features": {
-        "feature_name": "林远",
-        "feature_age": 18
+      "feature_groups": {
+        "基础信息": {
+          "年龄": 18,
+          "性别": "男",
+          "籍贯": "青石村"
+        },
+        "外貌": {
+          "发型": "黑色短发",
+          "身高": "中等"
+        }
       }
     },
     {
       "name": "清虚道人",
       "type": "npc",
       "description": "青云宗长老",
+      "feature_groups": {
+        "基础信息": {
+          "年龄": 200,
+          "性别": "男"
+        },
+        "能力": {
+          "境界": "元婴",
+          "法力": 5000
+        }
+      }
+    }
+  ]
+}
+```
+
+#### 字段说明
+
+| 字段 | 必填 | 说明 | 存储位置 |
+|------|------|------|----------|
+| `name` | ✅ | 角色名称 | Character 表 |
+| `type` | ✅ | 角色类型（protagonist/npc） | Character 表 |
+| `description` | ❌ | 角色描述 | Character 表 |
+| `feature_groups` | ❌ | 额外特征组 | EntityFeature 表 |
+
+> **注意**：`name`、`type`、`description` 已存入角色表，**不要**在 `feature_groups` 中重复包含"姓名"、"角色类型"、"描述"等字段。
+
+#### 特征多对多关联
+
+支持一个特征同时属于多个特征组：
+
+```json
+{
+  "feature_groups": {
+    "基础信息": {
+      "姓名": "林远",
+      "年龄": 18
+    },
+    "外貌": {
+      "姓名": "林远",
+      "发型": "黑色短发"
+    }
+  }
+}
+```
+
+系统会自动：
+- 只创建 1 个"姓名"特征定义
+- 在 `feature_group_features` 表中记录与多个特征组的关联关系
+
+#### 旧格式兼容
+
+系统兼容旧的扁平 `features` 格式，会自动转换为 `feature_groups` 格式：
+
+```json
+{
+  "characters": [
+    {
+      "name": "林远",
+      "character_type": "protagonist",
+      "description": "...",
       "features": {
-        "feature_name": "清虚道人",
-        "feature_age": 200
+        "feature_name": "林远",
+        "feature_age": 18
       }
     }
   ]
@@ -466,15 +533,12 @@ curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
     {
       "name": "青石村",
       "description": "林远出生的小村庄",
-      "features": {
-        "feature_name": "青石村"
-      }
-    },
-    {
-      "name": "青云宗",
-      "description": "修仙界著名宗门",
-      "features": {
-        "feature_name": "青云宗"
+      "type": "village",
+      "feature_groups": {
+        "地理信息": {
+          "位置": "东域",
+          "气候": "温带"
+        }
       }
     }
   ]
@@ -483,9 +547,8 @@ curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
 
 ### 导入特征定义
 
-支持 JSON 和 CSV 格式批量导入特征定义：
+支持 JSON 格式批量导入特征定义：
 
-**JSON 格式**：
 ```json
 {
   "feature_definitions": [
@@ -504,14 +567,6 @@ curl -X POST http://127.0.0.1:11259/api/stories/{story_id}/quests/ \
     }
   ]
 }
-```
-
-**CSV 格式**：
-```csv
-id,name,type,parent_id,applies_to,data_type
-group_basic,基础信息,group,,all,
-feature_name,名称,feature,group_basic,,text
-feature_age,年龄,feature,group_basic,,number
 ```
 
 ---
