@@ -487,6 +487,7 @@ async def import_characters(story_id: str, data: dict):
     session = get_session(story_id)
     try:
         def create_character(**kwargs):
+            print(f"[DEBUG] create_character kwargs: {kwargs}")
             return Character(
                 type=kwargs.get("type", "npc"),
                 system_prompt=kwargs.get("system_prompt"),
