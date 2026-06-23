@@ -105,37 +105,36 @@ def find_or_create_feature(
     """
     查找或创建特征
     
+    支持多对多：同一个特征名称只创建一个 FeatureDefinition，
+    通过 feature_group_features 表记录与多个特征组的关联关系。
+    
     Args:
         session: 数据库会话
         story_id: 故事 ID
         feature_name: 特征名称
-        parent_id: 父特征组 ID
+        parent_id: 父特征组 ID（用于写入 feature_group_features）
         entity_type: 实体类型（character/location/item）
     
     Returns:
         FeatureDefinition: 特征定义
     """
-    # 查找已存在的特征
-    query = session.query(FeatureDefinition).filter(
+    # 查找已存在的同名特征（全局查找，不区分 parent_id）
+    existing = session.query(FeatureDefinition).filter(
         FeatureDefinition.story_id == story_id,
         FeatureDefinition.definition_type == "feature",
         FeatureDefinition.name == feature_name,
-    )
-    
-    if parent_id:
-        query = query.filter(FeatureDefinition.parent_id == parent_id)
-    
-    existing = query.first()
+    ).first()
     
     if existing:
         return existing
     
-    # 创建新的特征
+    # 创建新的特征（parent_id=None，表示全局特征）
+    # 通过 feature_group_features 表记录与特征组的关联
     feature = FeatureDefinition(
         id=generate_id(),
         story_id=story_id,
         definition_type="feature",
-        parent_id=parent_id,
+        parent_id=None,  # 全局特征，不绑定特定父级
         name=feature_name,
         description=None,
         applies_to=json.dumps([entity_type]),
@@ -147,6 +146,50 @@ def find_or_create_feature(
     session.flush()  # 获取 ID
     
     return feature
+
+
+def create_feature_group_association(
+    session: Session,
+    story_id: str,
+    group_id: str,
+    feature_id: str
+) -> Optional[FeatureGroupFeature]:
+    """
+    创建特征组-特征关联（多对多）
+    
+    如果关联已存在则跳过。
+    
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+        group_id: 特征组 ID
+        feature_id: 特征 ID
+    
+    Returns:
+        FeatureGroupFeature 或 None（如果已存在）
+    """
+    # 检查关联是否已存在
+    existing = session.query(FeatureGroupFeature).filter(
+        FeatureGroupFeature.story_id == story_id,
+        FeatureGroupFeature.group_id == group_id,
+        FeatureGroupFeature.feature_id == feature_id,
+    ).first()
+    
+    if existing:
+        return None  # 已存在，跳过
+    
+    # 创建新关联
+    association = FeatureGroupFeature(
+        id=generate_id(),
+        story_id=story_id,
+        group_id=group_id,
+        feature_id=feature_id,
+        sort_order=0,
+    )
+    session.add(association)
+    session.flush()
+    
+    return association
 
 
 def create_entity_feature(
@@ -234,6 +277,7 @@ def process_feature_groups(
     1. 遍历 feature_groups
     2. 如果值是对象 → 创建/查找特征组，递归处理
     3. 如果值是基本类型 → 创建/查找特征，创建特征值
+    4. 写入 feature_group_features 关联表（支持多对多）
     """
     results = []
     
@@ -267,6 +311,15 @@ def process_feature_groups(
                 parent_id=parent_group_id,
                 entity_type=entity_type,
             )
+            
+            # 创建特征组-特征关联（多对多）
+            if parent_group_id:
+                create_feature_group_association(
+                    session=session,
+                    story_id=story_id,
+                    group_id=parent_group_id,
+                    feature_id=feature.id,
+                )
             
             # 创建特征值
             entity_feature = create_entity_feature(
