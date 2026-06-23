@@ -108,7 +108,7 @@ export default function CharacterListPage() {
   const handleQuickImport = async (data: any) => {
     if (!storyId) return;
     const result = await importCharacters(storyId, data);
-    console.log(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
+    console.log(`导入完成：成功 ${result.imported} 个，错误 ${result.errors?.length || 0} 个`);
     fetchCharacters(storyId);
   };
 
@@ -116,7 +116,7 @@ export default function CharacterListPage() {
   const handleBatchImport = async (file: File) => {
     if (!storyId) return;
     const result = await importCharacters(storyId, file);
-    console.log(`导入完成：成功 ${result.imported} 个，跳过 ${result.skipped} 个`);
+    console.log(`导入完成：成功 ${result.imported} 个，错误 ${result.errors?.length || 0} 个`);
     fetchCharacters(storyId);
   };
 

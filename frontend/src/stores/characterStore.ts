@@ -65,7 +65,7 @@ interface CharacterStore {
     characterId: string,
     features: FeatureUpdateItem[]
   ) => Promise<void>;
-  importCharacters: (storyId: string, file: File) => Promise<{ imported: number; skipped: number }>;
+  importCharacters: (storyId: string, file: File) => Promise<{ success: boolean; imported: number; errors: any[] }>;
 
   // ── 关系 Actions ──
   fetchRelationships: (storyId: string, characterId: string) => Promise<void>;
@@ -172,6 +172,10 @@ export const useCharacterStore = create<CharacterStore>((set) => ({
 
   importCharacters: async (storyId, file) => {
     const result = await characterApi.import(storyId, file);
+    // 检查导入结果
+    if (!result.success && result.imported === 0) {
+      throw new Error(result.errors?.join(', ') || '导入失败');
+    }
     // 导入后刷新列表
     const data = await characterApi.list(storyId);
     set({ characters: Array.isArray(data) ? data : data.items || [] });

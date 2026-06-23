@@ -347,13 +347,19 @@ def import_entities_with_features(
                     name=entity_data.get("name"),
                     description=entity_data.get("description"),
                     **{k: v for k, v in entity_data.items() 
-                       if k not in ["name", "description", "feature_groups"]}
+                       if k not in ["name", "description", "feature_groups", "features"]}
                 )
                 session.add(entity)
                 session.flush()  # 获取 ID
                 
                 # 处理特征组
                 feature_groups = entity_data.get("feature_groups", {})
+                # 兼容旧格式：如果 feature_groups 为空但 features 存在，将 features 转换为 feature_groups 格式
+                if not feature_groups and entity_data.get("features"):
+                    flat_features = entity_data.get("features", {})
+                    # 将扁平格式 {"feature_name": "林远", "feature_age": 18}
+                    # 转换为嵌套格式 {"基础信息": {"姓名": "林远", "年龄": 18}}
+                    feature_groups = {"基础信息": flat_features}
                 print(f"[DEBUG] Entity: {entity_data.get('name')}, feature_groups: {feature_groups}")
                 if feature_groups:
                     result = process_feature_groups(

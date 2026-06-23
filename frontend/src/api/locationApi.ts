@@ -125,7 +125,7 @@ export const locationApi = {
 
   /** 批量导入场景 */
   import: (storyId: string, data: ImportLocationsPayload) =>
-    api.post<Location[]>(`${storyLocationsBase(storyId)}/import`, data).then(r => r.data),
+    api.post<{ success: boolean; imported: number; errors: any[] }>(`${storyLocationsBase(storyId)}/import`, data).then(r => r.data),
 };
 
 export default locationApi;

@@ -36,12 +36,14 @@ export const CHARACTER_IMPORT_PROMPT = `# 角色数据生成 Prompt
 
 ## 字段说明
 
-- **name**（必填）：角色名称
-- **type**（必填）：角色类型
-  - \`protagonist\`：主角
-  - \`npc\`：NPC
-- **description**（可选）：角色描述
-- **feature_groups**（可选）：特征组，**支持无限层级嵌套**
+- **name**（必填）：角色名称，存入角色表
+- **type**（必填）：角色类型，存入角色表
+  - `protagonist`：主角
+  - `npc`：NPC
+- **description**（可选）：角色描述，存入角色表
+- **feature_groups**（可选）：额外特征组，**支持无限层级嵌套**
+  - ⚠️ **注意**：`name`、`type`、`description` 已存入角色表，**不要**在 `feature_groups` 中重复包含"姓名"、"角色类型"、"描述"等字段
+  - `feature_groups` 只存放角色表中**没有**的额外属性（如年龄、性别、身高、能力等）
 
 ## 特征组嵌套规则
 
@@ -92,7 +94,7 @@ export const CHARACTER_IMPORT_PROMPT = `# 角色数据生成 Prompt
 
 ## 常见特征组分类
 
-1. **基础信息**：姓名、年龄、性别、籍贯、身份
+1. **基础信息**：年龄、性别、籍贯、身份（注意：姓名已通过 name 字段存储，不要重复）
 2. **外貌**：头部（发型、眼睛、面容）、身体（身高、体型）、四肢
 3. **性格**：核心性格、处事风格、价值观
 4. **能力体系**：修为、功法、武技、天赋

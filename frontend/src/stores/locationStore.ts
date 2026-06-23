@@ -63,7 +63,7 @@ interface LocationStore {
   importLocations: (
     storyId: string,
     locations: CreateLocationPayload[]
-  ) => Promise<Location[]>;
+  ) => Promise<{ success: boolean; imported: number; errors: any[] }>;
   /** 清除当前场景 */
   clearCurrentLocation: () => void;
   /** 清除特征数据 */
@@ -169,6 +169,10 @@ export const useLocationStore = create<LocationStore>((set) => ({
 
   importLocations: async (storyId: string, locations: CreateLocationPayload[]) => {
     const result = await locationApi.import(storyId, { locations });
+    // 检查导入结果
+    if (!result.success && result.imported === 0) {
+      throw new Error(result.errors?.join(', ') || '导入失败');
+    }
     // 刷新树形数据
     const tree = await locationApi.listTree(storyId);
     set({ locationTree: tree });

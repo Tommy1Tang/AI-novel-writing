@@ -166,18 +166,18 @@ export const characterApi = {
    * 批量导入角色
    * @param storyId 故事 ID
    * @param data 导入数据（JSON 对象或文件）
-   * @returns 导入结果：imported（成功数）、skipped（跳过数）
+   * @returns 导入结果：success（是否成功）、imported（成功数）、errors（错误列表）
    */
   import: (storyId: string, data: any) => {
     // 如果是文件，先读取内容
     if (data instanceof File) {
       return data.text().then((text) => {
         const jsonData = JSON.parse(text);
-        return api.post<{ imported: number; skipped: number }>(`${BASE(storyId)}/import`, jsonData).then((r) => r.data);
+        return api.post<{ success: boolean; imported: number; errors: any[] }>(`${BASE(storyId)}/import`, jsonData).then((r) => r.data);
       });
     }
     // 直接发送 JSON 数据
-    return api.post<{ imported: number; skipped: number }>(`${BASE(storyId)}/import`, data).then((r) => r.data);
+    return api.post<{ success: boolean; imported: number; errors: any[] }>(`${BASE(storyId)}/import`, data).then((r) => r.data);
   },
 
   // ─── 关系管理 ─────────────────────────────────────────────
