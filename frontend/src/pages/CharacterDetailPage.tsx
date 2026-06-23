@@ -793,8 +793,8 @@ export default function CharacterDetailPage() {
               )}
             </Descriptions.Item>
             <Descriptions.Item label="角色类型">
-              <Tag color={TYPE_COLOR_MAP[currentCharacter.character_type] || 'default'}>
-                {TYPE_LABEL_MAP[currentCharacter.character_type] || currentCharacter.character_type}
+              <Tag color={TYPE_COLOR_MAP[currentCharacter.type] || 'default'}>
+                {TYPE_LABEL_MAP[currentCharacter.type] || currentCharacter.type}
               </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="角色描述" span={2}>

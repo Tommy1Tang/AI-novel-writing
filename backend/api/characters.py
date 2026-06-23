@@ -113,7 +113,7 @@ async def get_character(story_id: str, character_id: str):
         character_id: 角色 ID
 
     Returns:
-        角色详细信息，包含 features 字段（特征值列表）
+        角色详细信息，包含基本信息和 features 字段（特征值列表）
     """
     session = get_session(story_id)
     try:
@@ -132,7 +132,7 @@ async def get_character(story_id: str, character_id: str):
             EntityFeature.story_id == story_id
         ).all()
 
-        result = []
+        feature_list = []
         for f in features:
             # 查询特征定义
             feature_def = session.query(FeatureDefinition).filter(
@@ -152,15 +152,13 @@ async def get_character(story_id: str, character_id: str):
                 ).first()
                 group_name = group_def.name if group_def else None
 
-            result.append({
+            feature_list.append({
                 "feature_id": f.id,
                 "feature_key": feature_key,
                 "feature_name": feature_name,
                 "value": json.loads(f.feature_value) if f.feature_value else None,
                 "group_name": group_name
             })
-
-        return result
 
         return {
             "id": character.id,
@@ -169,6 +167,8 @@ async def get_character(story_id: str, character_id: str):
             "description": character.description,
             "system_prompt": character.system_prompt,
             "status": character.status,
+            "created_at": str(character.created_at) if character.created_at else None,
+            "updated_at": str(character.updated_at) if character.updated_at else None,
             "features": feature_list
         }
     except HTTPException:
