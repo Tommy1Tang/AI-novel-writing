@@ -38,12 +38,12 @@ export const CHARACTER_IMPORT_PROMPT = `# 角色数据生成 Prompt
 
 - **name**（必填）：角色名称，存入角色表
 - **type**（必填）：角色类型，存入角色表
-  - `protagonist`：主角
-  - `npc`：NPC
+  - \`protagonist\`：主角
+  - \`npc\`：NPC
 - **description**（可选）：角色描述，存入角色表
 - **feature_groups**（可选）：额外特征组，**支持无限层级嵌套**
-  - ⚠️ **注意**：`name`、`type`、`description` 已存入角色表，**不要**在 `feature_groups` 中重复包含"姓名"、"角色类型"、"描述"等字段
-  - `feature_groups` 只存放角色表中**没有**的额外属性（如年龄、性别、身高、能力等）
+  - ⚠️ **注意**：\`name\`、\`type\`、\`description\` 已存入角色表，**不要**在 \`feature_groups\` 中重复包含"姓名"、"角色类型"、"描述"等字段
+  - \`feature_groups\` 只存放角色表中**没有**的额外属性（如年龄、性别、身高、能力等）
 
 ## 特征组嵌套规则
 
