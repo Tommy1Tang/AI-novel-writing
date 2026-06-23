@@ -335,6 +335,11 @@ def import_entities_with_features(
                     })
                     continue
                 
+                print(f"[DEBUG] entity_data: {entity_data}")
+                print(f"[DEBUG] name: {entity_data.get('name')}")
+                print(f"[DEBUG] description: {entity_data.get('description')}")
+                print(f"[DEBUG] type: {entity_data.get('type')}")
+                
                 # 创建实体
                 entity = create_entity_func(
                     id=generate_id(),
