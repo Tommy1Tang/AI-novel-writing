@@ -132,14 +132,35 @@ async def get_character(story_id: str, character_id: str):
             EntityFeature.story_id == story_id
         ).all()
 
-        feature_list = [
-            {
-                "id": f.id,
-                "feature_path": f.feature_path,
-                "feature_value": json.loads(f.feature_value) if f.feature_value else None
-            }
-            for f in features
-        ]
+        result = []
+        for f in features:
+            # 查询特征定义
+            feature_def = session.query(FeatureDefinition).filter(
+                FeatureDefinition.id == f.feature_path,
+                FeatureDefinition.story_id == story_id
+            ).first()
+
+            feature_name = feature_def.name if feature_def else f.feature_path
+            feature_key = f.feature_path
+
+            # 查询特征组名称
+            group_name = None
+            if feature_def and feature_def.parent_id:
+                group_def = session.query(FeatureDefinition).filter(
+                    FeatureDefinition.id == feature_def.parent_id,
+                    FeatureDefinition.story_id == story_id
+                ).first()
+                group_name = group_def.name if group_def else None
+
+            result.append({
+                "feature_id": f.id,
+                "feature_key": feature_key,
+                "feature_name": feature_name,
+                "value": json.loads(f.feature_value) if f.feature_value else None,
+                "group_name": group_name
+            })
+
+        return result
 
         return {
             "id": character.id,
@@ -323,14 +344,35 @@ async def update_character_features(story_id: str, character_id: str, data: dict
             EntityFeature.story_id == story_id
         ).all()
 
-        return [
-            {
-                "id": f.id,
-                "feature_path": f.feature_path,
-                "feature_value": json.loads(f.feature_value) if f.feature_value else None
-            }
-            for f in features
-        ]
+        result = []
+        for f in features:
+            # 查询特征定义
+            feature_def = session.query(FeatureDefinition).filter(
+                FeatureDefinition.id == f.feature_path,
+                FeatureDefinition.story_id == story_id
+            ).first()
+
+            feature_name = feature_def.name if feature_def else f.feature_path
+            feature_key = f.feature_path
+
+            # 查询特征组名称
+            group_name = None
+            if feature_def and feature_def.parent_id:
+                group_def = session.query(FeatureDefinition).filter(
+                    FeatureDefinition.id == feature_def.parent_id,
+                    FeatureDefinition.story_id == story_id
+                ).first()
+                group_name = group_def.name if group_def else None
+
+            result.append({
+                "feature_id": f.id,
+                "feature_key": feature_key,
+                "feature_name": feature_name,
+                "value": json.loads(f.feature_value) if f.feature_value else None,
+                "group_name": group_name
+            })
+
+        return result
     except HTTPException:
         raise
     except Exception as e:
@@ -369,14 +411,35 @@ async def get_character_features(story_id: str, character_id: str):
             EntityFeature.story_id == story_id
         ).all()
 
-        return [
-            {
-                "id": f.id,
-                "feature_path": f.feature_path,
-                "feature_value": json.loads(f.feature_value) if f.feature_value else None
-            }
-            for f in features
-        ]
+        result = []
+        for f in features:
+            # 查询特征定义
+            feature_def = session.query(FeatureDefinition).filter(
+                FeatureDefinition.id == f.feature_path,
+                FeatureDefinition.story_id == story_id
+            ).first()
+
+            feature_name = feature_def.name if feature_def else f.feature_path
+            feature_key = f.feature_path
+
+            # 查询特征组名称
+            group_name = None
+            if feature_def and feature_def.parent_id:
+                group_def = session.query(FeatureDefinition).filter(
+                    FeatureDefinition.id == feature_def.parent_id,
+                    FeatureDefinition.story_id == story_id
+                ).first()
+                group_name = group_def.name if group_def else None
+
+            result.append({
+                "feature_id": f.id,
+                "feature_key": feature_key,
+                "feature_name": feature_name,
+                "value": json.loads(f.feature_value) if f.feature_value else None,
+                "group_name": group_name
+            })
+
+        return result
     except HTTPException:
         raise
     finally:
