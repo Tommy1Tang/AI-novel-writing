@@ -331,8 +331,9 @@ class Quest(Base):
     status = Column(String, default="locked")         # 状态：locked, ready, active, completed, failed
     prerequisite_quests = Column(Text)                # 前置任务 ID 列表（JSON 数组）
     prerequisite_events = Column(Text)                # 前置事件 ID 列表（JSON 数组）
-    start_time = Column(Text)                         # 开始时间（故事内时间）
-    deadline = Column(Text)                           # 截止时间（故事内时间）
+    start_time = Column(Text)                         # 开始时间（故事内时间，自由文本描述）
+    start_total_days = Column(Integer)                 # 开始总天数（与 StoryCalendar.total_days 对齐，到达后自动 locked→ready）
+    deadline = Column(Text)                           # 截止时间（故事内时间，自由文本描述）
     related_location_id = Column(String)              # 关联场景 ID
     related_characters = Column(Text)                 # 关联角色 ID 列表（JSON 数组）
     rewards = Column(Text)                            # 奖励列表（JSON 数组）
@@ -361,7 +362,8 @@ class Event(Base):
     description = Column(Text)                        # 事件描述
     type = Column(String)                             # 事件类型
     status = Column(String, default="pending")        # 状态：pending, active, resolved, abandoned
-    trigger_time = Column(Text)                       # 触发时间（故事内时间）
+    trigger_time = Column(Text)                       # 触发时间（故事内时间，自由文本描述）
+    trigger_total_days = Column(Integer)               # 触发总天数（与 StoryCalendar.total_days 对齐的精确触发点）
     trigger_location_id = Column(String)              # 触发场景 ID
     trigger_conditions = Column(Text)                 # 触发条件（JSON 格式）
     visibility = Column(String, default="public")     # 可见性：public=公开, restricted=受限
@@ -424,4 +426,140 @@ class FeatureGroupFeature(Base):
     group_id = Column(String, nullable=False)         # 特征组 ID（关联 FeatureDefinition.id）
     feature_id = Column(String, nullable=False)       # 特征 ID（关联 FeatureDefinition.id）
     sort_order = Column(Integer, default=0)           # 在组内的排序序号
+    created_at = Column(DateTime, server_default=func.now())
+
+
+# ═══════════════════════════════════════════════════════════════
+#  时间管理模块模型（2026-06-24 新增）
+# ═══════════════════════════════════════════════════════════════
+
+class TimeUnit(Base):
+    """时间单位定义表 — 用户可自定义时间单位（纪元/年/季/月/日/时段）"""
+    __tablename__ = "time_units"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+    type = Column(String, nullable=False)           # era/year/season/month/day/period
+    description = Column(Text)
+    parent_id = Column(String)                      # 父单位 ID（NULL=顶级）
+    order_index = Column(Integer, default=0)
+    conversion_factor = Column(Integer)             # 转换因子（如 1年=12月）
+    values = Column(Text)                           # 枚举值 JSON
+    is_required = Column(Boolean, default=False)
+    default_value = Column(String)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class StoryCalendar(Base):
+    """故事日历表 — 记录故事当前时间状态（每故事唯一）"""
+    __tablename__ = "story_calendar"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False, unique=True)
+    era = Column(String)                            # 纪元/年号
+    year = Column(Integer, default=1)
+    season = Column(String)                         # 季节
+    month = Column(Integer)
+    day = Column(Integer, default=1)
+    period = Column(String, default="morning")      # 时段
+    total_days = Column(Integer, default=1)         # 总天数（唯一时间运算基准）
+    time_description = Column(Text)                 # 自由时间描述
+    current_chapter = Column(Integer, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class ChapterTimeline(Base):
+    """章节时间线表 — 记录每个章节的时间范围"""
+    __tablename__ = "chapter_timelines"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    chapter_id = Column(String, nullable=False)
+    chapter_number = Column(Integer, nullable=False)
+
+    # 开始时间
+    start_era = Column(String)
+    start_year = Column(Integer)
+    start_season = Column(String)
+    start_month = Column(Integer)
+    start_day = Column(Integer)
+    start_period = Column(String)
+    start_total_days = Column(Integer)
+
+    # 结束时间
+    end_era = Column(String)
+    end_year = Column(Integer)
+    end_season = Column(String)
+    end_month = Column(Integer)
+    end_day = Column(Integer)
+    end_period = Column(String)
+    end_total_days = Column(Integer)
+
+    # 时间跨度
+    days_span = Column(Integer, default=0)
+    time_summary = Column(Text)
+    status = Column(String, default="provisional")  # provisional=临时, confirmed=已确认
+
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class CharacterTimeState(Base):
+    """角色时间状态表 — 记录角色在特定时间的年龄/位置/状态"""
+    __tablename__ = "character_time_states"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    character_id = Column(String, nullable=False)
+    chapter_number = Column(Integer)
+    total_days = Column(Integer)
+
+    # 时间点
+    era = Column(String)
+    year = Column(Integer)
+    season = Column(String)
+    month = Column(Integer)
+    day = Column(Integer)
+    period = Column(String)
+
+    # 角色状态
+    location_id = Column(String)
+    age = Column(Integer)
+    status = Column(String)
+    description = Column(Text)
+
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class SeasonConfig(Base):
+    """季节配置表 — 存储季节的天气/节日/描写参考"""
+    __tablename__ = "season_configs"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    season = Column(String, nullable=False)
+    order_index = Column(Integer, default=0)
+    weather = Column(Text)      # JSON 数组
+    festivals = Column(Text)     # JSON 数组
+    descriptions = Column(Text)  # JSON 数组
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class TimeCheckpoint(Base):
+    """时间检查点表 — 闪回/时间跳跃后恢复时间用"""
+    __tablename__ = "time_checkpoints"
+
+    id = Column(String, primary_key=True)
+    story_id = Column(String, nullable=False)
+    label = Column(String, nullable=False)          # 检查点标签（如"闪回前"）
+    era = Column(String)
+    year = Column(Integer)
+    season = Column(String)
+    month = Column(Integer)
+    day = Column(Integer)
+    period = Column(String)
+    total_days = Column(Integer)
+    chapter_number = Column(Integer)                # 创建时的章节号
     created_at = Column(DateTime, server_default=func.now())

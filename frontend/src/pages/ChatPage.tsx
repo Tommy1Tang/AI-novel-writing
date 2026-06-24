@@ -22,6 +22,8 @@ import { useStoryStore } from '../stores/storyStore';
 import { useChatStore } from '../stores/chatStore';
 import type { ExtractedInfo } from '../api/chatApi';
 import StoryContextPanel from '../components/StoryContextPanel';
+import { useTimeStore } from '../stores/timeStore';
+import TimeDisplay from '../components/TimeDisplay';
 
 /**
  * 信息提取结果面板组件
@@ -390,6 +392,8 @@ export default function ChatPage() {
     clearChat,
   } = useChatStore();
 
+  const { calendar, fetchCalendar } = useTimeStore();
+
   const [inputValue, setInputValue] = useState('');
   const [panelVisible, setPanelVisible] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -400,8 +404,9 @@ export default function ChatPage() {
     if (storyId) {
       setStoryId(storyId);
       fetchStory(storyId);
+      fetchCalendar(storyId);
     }
-  }, [storyId, setStoryId, fetchStory]);
+  }, [storyId, setStoryId, fetchStory, fetchCalendar]);
 
   // 自动滚动到最新消息
   useEffect(() => {
@@ -886,6 +891,37 @@ export default function ChatPage() {
         onToggle={() => setPanelVisible(!panelVisible)}
         onInsertText={handleInsertText}
       />
+
+      {/* 时间信息浮动卡片 */}
+      {calendar && (
+        <div
+          className="fixed bottom-4 right-4 z-50"
+          style={{
+            background: 'var(--color-bg)',
+            border: '1px solid var(--color-border)',
+            borderRadius: 'var(--radius-lg)',
+            padding: 'var(--space-3)',
+            boxShadow: 'var(--shadow-md)',
+            fontSize: 'var(--text-sm)',
+            maxWidth: 260,
+          }}
+        >
+          <div className="flex items-center gap-2 mb-1" style={{ color: 'var(--color-text-secondary)' }}>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span style={{ fontWeight: 'var(--font-medium)' }}>当前时间</span>
+          </div>
+          <TimeDisplay time={calendar} format="compact" />
+          <a
+            href={`/stories/${storyId}/time`}
+            className="block mt-2 text-xs"
+            style={{ color: 'var(--color-primary)' }}
+          >
+            管理时间 →
+          </a>
+        </div>
+      )}
     </div>
   );
 }

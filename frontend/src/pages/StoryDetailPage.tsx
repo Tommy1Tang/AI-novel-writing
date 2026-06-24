@@ -300,6 +300,29 @@ export default function StoryDetailPage() {
       bgColor: 'var(--color-primary-50)',
       path: `/stories/${storyId}/writing-templates`,
     },
+    {
+      key: 'time',
+      label: '时间管理',
+      icon: (
+        <svg 
+          className="w-5 h-5" 
+          fill="none" 
+          stroke="currentColor" 
+          viewBox="0 0 24 24"
+        >
+          <path 
+            strokeLinecap="round" 
+            strokeLinejoin="round" 
+            strokeWidth={2} 
+            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+      ),
+      description: '管理故事时间系统，包括时间单位配置、时间推进、季节管理、时间线视图和角色年龄追踪。',
+      color: 'var(--color-info)',
+      bgColor: 'rgba(102, 179, 255, 0.1)',
+      path: `/stories/${storyId}/time`,
+    },
   ];
 
   // 获取当前激活的标签页信息

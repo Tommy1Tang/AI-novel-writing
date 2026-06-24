@@ -36,6 +36,10 @@ from api.memories import router as memories_router
 from api.feature_group_features import router as feature_group_features_router
 from api.chapters import router as chapters_router
 from api.writing_rules import router as writing_rules_router
+from api.time_units import router as time_units_router
+from api.calendar import router as calendar_router
+from api.timeline import router as timeline_router
+from api.season_configs import router as season_configs_router
 
 # 确保数据目录存在
 os.makedirs(settings.DATA_DIR, exist_ok=True)
@@ -83,6 +87,12 @@ app.include_router(
     prefix="/api/stories/{story_id}/feature-group-features",
     tags=["feature-group-features"]
 )
+
+# 时间管理模块（2026-06-24 新增）
+app.include_router(time_units_router, prefix="/api/stories/{story_id}/time-units", tags=["time-units"])
+app.include_router(calendar_router, prefix="/api/stories/{story_id}", tags=["calendar"])
+app.include_router(timeline_router, prefix="/api/stories/{story_id}", tags=["timeline"])
+app.include_router(season_configs_router, prefix="/api/stories/{story_id}/season-configs", tags=["season-configs"])
 
 # 系统设置（顶级路由）
 app.include_router(settings_router, prefix="/api/settings", tags=["settings"])

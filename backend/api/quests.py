@@ -80,6 +80,7 @@ def _quest_to_dict(quest: Quest) -> dict:
         "prerequisite_quests": json.loads(quest.prerequisite_quests) if quest.prerequisite_quests else [],
         "prerequisite_events": json.loads(quest.prerequisite_events) if quest.prerequisite_events else [],
         "start_time": quest.start_time,
+        "start_total_days": quest.start_total_days,
         "deadline": quest.deadline,
         "related_location_id": quest.related_location_id,
         "related_characters": json.loads(quest.related_characters) if quest.related_characters else [],
@@ -104,7 +105,8 @@ async def create_quest(story_id: str, data: dict):
             - status (str, optional): 初始状态，默认 "locked"
             - prerequisite_quests (list[str], optional): 前置任务 ID 列表
             - prerequisite_events (list[str], optional): 前置事件 ID 列表
-            - start_time (str, optional): 可接取开始时间
+            - start_time (str, optional): 可接取开始时间（自由文本描述）
+            - start_total_days (int, optional): 可接取开始总天数（到达后自动 locked→ready）
             - deadline (str, optional): 截止时间
             - related_location_id (str, optional): 关联场景 ID
             - related_characters (list[str], optional): 关联角色 ID 列表
@@ -130,6 +132,7 @@ async def create_quest(story_id: str, data: dict):
             prerequisite_quests=json.dumps(data.get("prerequisite_quests", []), ensure_ascii=False),
             prerequisite_events=json.dumps(data.get("prerequisite_events", []), ensure_ascii=False),
             start_time=data.get("start_time"),
+            start_total_days=data.get("start_total_days"),
             deadline=data.get("deadline"),
             related_location_id=data.get("related_location_id"),
             related_characters=json.dumps(data.get("related_characters", []), ensure_ascii=False),
@@ -258,6 +261,8 @@ async def update_quest(story_id: str, quest_id: str, data: dict):
             quest.prerequisite_events = json.dumps(data["prerequisite_events"], ensure_ascii=False)
         if "start_time" in data:
             quest.start_time = data["start_time"]
+        if "start_total_days" in data:
+            quest.start_total_days = data["start_total_days"]
         if "deadline" in data:
             quest.deadline = data["deadline"]
         if "related_location_id" in data:

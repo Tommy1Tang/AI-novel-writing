@@ -69,6 +69,7 @@ def _serialize_event(event: Event) -> dict:
         "type": event.type,
         "status": event.status,
         "trigger_time": event.trigger_time,
+        "trigger_total_days": event.trigger_total_days,
         "trigger_location_id": event.trigger_location_id,
         # trigger_conditions 字段在数据库中存为 JSON 字符串，返回时反序列化为 dict
         "trigger_conditions": json.loads(event.trigger_conditions) if event.trigger_conditions else None,
@@ -124,7 +125,8 @@ async def create_event(story_id: str, data: dict):
             - description (str): 事件描述说明
             - type (str): 事件类型分类
             - id (str, optional): 自定义 ID，不传则自动生成
-            - trigger_time (str, optional): 计划触发时间
+            - trigger_time (str, optional): 计划触发时间（自由文本描述）
+            - trigger_total_days (int, optional): 计划触发总天数（与日历对齐的精确触发点）
             - trigger_location_id (str, optional): 触发时所在场景 ID
             - trigger_conditions (dict, optional): 触发条件（JSON 对象）
             - visibility (str, optional): 可见性，默认 "public"
@@ -147,6 +149,7 @@ async def create_event(story_id: str, data: dict):
             type=data.get("type"),
             status="pending",  # 新事件默认状态
             trigger_time=data.get("trigger_time"),
+            trigger_total_days=data.get("trigger_total_days"),
             trigger_location_id=data.get("trigger_location_id"),
             # JSON 字段需要先序列化为字符串再存入数据库
             trigger_conditions=json.dumps(data.get("trigger_conditions"), ensure_ascii=False) if data.get("trigger_conditions") else None,
@@ -240,6 +243,8 @@ async def update_event(story_id: str, event_id: str, data: dict):
             event.type = data["type"]
         if "trigger_time" in data:
             event.trigger_time = data["trigger_time"]
+        if "trigger_total_days" in data:
+            event.trigger_total_days = data["trigger_total_days"]
         if "trigger_location_id" in data:
             event.trigger_location_id = data["trigger_location_id"]
         if "trigger_conditions" in data:

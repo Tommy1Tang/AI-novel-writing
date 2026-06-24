@@ -15,6 +15,8 @@ export interface Quest {
   description: string | null;    // 任务描述
   status: 'locked' | 'ready' | 'active' | 'completed' | 'failed';  // 任务状态
   priority: string | null;       // 优先级（如 high/medium/low）
+  start_time: string | null;     // 开始时间（自由文本描述）
+  start_total_days: number | null;  // 开始总天数（到达后自动 locked→ready）
   deadline: string | null;       // 截止时间
   reward: string | null;         // 完成任务后的奖励描述
   created_at: string;             // 创建时间

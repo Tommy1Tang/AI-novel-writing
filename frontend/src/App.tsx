@@ -39,6 +39,9 @@ import FeatureManagePage from './pages/FeatureManagePage'
 import WritingTemplatePage from './pages/WritingTemplatePage'
 import ChapterListPage from './pages/ChapterListPage'
 import ChapterEditPage from './pages/ChapterEditPage'
+import TimeManagePage from './pages/TimeManagePage'
+import TimeConfigPage from './pages/TimeConfigPage'
+import TimelineViewPage from './pages/TimelineViewPage'
 
 /**
  * App 根组件
@@ -86,6 +89,11 @@ function App() {
         <Route path="/stories/:storyId/foreshadows" element={<ForeshadowListPage />} />
         <Route path="/stories/:storyId/events" element={<EventListPage />} />
         <Route path="/stories/:storyId/quests" element={<QuestListPage />} />
+
+        {/* 时间管理路由 */}
+        <Route path="/stories/:storyId/time" element={<TimeManagePage />} />
+        <Route path="/stories/:storyId/time/timeline" element={<TimelineViewPage />} />
+        <Route path="/stories/:storyId/time/config" element={<TimeConfigPage />} />
       </Routes>
     </BrowserRouter>
   )

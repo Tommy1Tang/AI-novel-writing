@@ -118,6 +118,9 @@ class LightweightContextBuilder:
             # 10. 物品摘要（按需，只取数量）
             context["items_summary"] = self._get_items_summary()
 
+            # 11. 时间摘要（新增 — 时间管理模块）
+            context["time_summary"] = self._get_time_summary()
+
         except Exception as e:
             logger.error(f"构建轻量级上下文失败: {e}", exc_info=True)
             raise
@@ -430,4 +433,43 @@ class LightweightContextBuilder:
 
         return {
             "total": total,
+        }
+
+    def _get_time_summary(self) -> Optional[Dict[str, Any]]:
+        """获取当前时间摘要（时间管理模块）"""
+        try:
+            from modules.common.models import StoryCalendar, SeasonConfig
+        except ImportError:
+            return None
+
+        cal = self.session.query(StoryCalendar).filter(
+            StoryCalendar.story_id == self.story_id
+        ).first()
+        if not cal:
+            return None
+
+        season_info = None
+        if cal.season:
+            import json
+            sc = self.session.query(SeasonConfig).filter(
+                SeasonConfig.story_id == self.story_id,
+                SeasonConfig.season == cal.season
+            ).first()
+            if sc:
+                season_info = {
+                    "weather": json.loads(sc.weather) if sc.weather else [],
+                    "festivals": json.loads(sc.festivals) if sc.festivals else [],
+                }
+
+        return {
+            "era": cal.era,
+            "year": cal.year,
+            "season": cal.season,
+            "month": cal.month,
+            "day": cal.day,
+            "period": cal.period,
+            "total_days": cal.total_days,
+            "current_chapter": cal.current_chapter,
+            "time_description": cal.time_description,
+            "season_info": season_info,
         }

@@ -15,7 +15,8 @@ export interface StoryEvent {
   description: string | null;     // 事件描述
   event_type: string;             // 事件类型分类
   status: 'pending' | 'active' | 'resolved' | 'abandoned';  // 事件生命周期状态
-  trigger_time: string | null;    // 计划触发时间
+  trigger_time: string | null;    // 计划触发时间（自由文本描述）
+  trigger_total_days: number | null;  // 计划触发总天数（与日历对齐的精确触发点）
   created_at: string;             // 创建时间
   updated_at: string;             // 最后更新时间
 }

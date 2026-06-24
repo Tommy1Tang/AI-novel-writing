@@ -19,7 +19,7 @@ from typing import List, Optional
 import json
 
 from modules.common.database import get_session
-from modules.common.models import Character, EntityFeature, FeatureDefinition
+from modules.common.models import Character, CharacterTimeState, EntityFeature, FeatureDefinition
 from modules.common.utils import generate_id
 
 router = APIRouter()
@@ -272,6 +272,66 @@ async def delete_character(story_id: str, character_id: str):
     except Exception as e:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        session.close()
+
+
+@router.get("/{character_id}/time-states")
+async def get_character_time_states(story_id: str, character_id: str):
+    """
+    获取角色的时间状态历史
+
+    返回角色在所有已确认章节中的时间状态记录，按章节号升序排列。
+    包含角色的年龄、位置、当前故事时间等信息。
+
+    Args:
+        story_id: 故事 ID
+        character_id: 角色 ID
+
+    Returns:
+        时间状态记录列表，按 chapter_number 升序
+    """
+    session = get_session(story_id)
+    try:
+        # 验证角色存在
+        character = session.query(Character).filter(
+            Character.id == character_id,
+            Character.story_id == story_id
+        ).first()
+
+        if not character:
+            raise HTTPException(status_code=404, detail="Character not found")
+
+        states = session.query(CharacterTimeState).filter(
+            CharacterTimeState.story_id == story_id,
+            CharacterTimeState.character_id == character_id
+        ).order_by(CharacterTimeState.chapter_number.asc()).all()
+
+        return [
+            {
+                "id": s.id,
+                "story_id": s.story_id,
+                "character_id": s.character_id,
+                "chapter_number": s.chapter_number,
+                "total_days": s.total_days,
+                "era": s.era,
+                "year": s.year,
+                "season": s.season,
+                "month": s.month,
+                "day": s.day,
+                "period": s.period,
+                "age": s.age,
+                "location_id": s.location_id,
+                "status": s.status,
+                "description": s.description,
+                "created_at": str(s.created_at) if s.created_at else None,
+            }
+            for s in states
+        ]
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
         session.close()
 

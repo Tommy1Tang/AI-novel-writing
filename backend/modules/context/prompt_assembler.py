@@ -84,6 +84,13 @@ def assemble_system_prompt(context: Dict[str, Any], tools: List[Dict[str, Any]] 
         sections.append(recent_chapters)
 
     # ═══════════════════════════════════════════════════════
+    #  4.5. 时间信息（动态部分 — 时间管理模块新增）
+    # ═══════════════════════════════════════════════════════
+    time_section = _build_time_section(context)
+    if time_section:
+        sections.append(time_section)
+
+    # ═══════════════════════════════════════════════════════
     #  5. 索引信息（动态部分）
     # ═══════════════════════════════════════════════════════
     indexes = _build_indexes_section(context)
@@ -148,6 +155,7 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
 - **提到某个物品时**：调用 `get_item` 获取物品的详细信息
 - **需要回忆过去事件时**：调用 `search_memories` 搜索相关记忆
 - **检查一致性时**：调用 `check_consistency` 检查新内容是否与已有设定冲突
+- **需要验证时间逻辑时**：调用 `check_time_consistency` 检查时间是否倒流、季节是否合理、角色年龄是否正确
 
 ### 可选调用的场景
 
@@ -168,6 +176,7 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
 - `search_memories(query)` - 语义搜索角色记忆
 - `search_chapters(query)` - 语义搜索章节内容
 - `check_consistency(content)` - 检查新内容与已有内容的一致性
+- `check_time_consistency(content)` - 检查新内容的时间一致性（时间倒流、季节、角色年龄）
 """.strip()
 
 
@@ -322,3 +331,55 @@ def _build_output_format_section() -> str:
 
 章节摘要：（简要总结本章发生的事情，50-100字）
 """.strip()
+
+
+def _build_time_section(context: Dict[str, Any]) -> Optional[str]:
+    """构建时间信息部分（时间管理模块新增）"""
+    time_info = context.get("time_summary")
+    if not time_info:
+        return None
+
+    parts = []
+    parts.append("## 当前时间")
+
+    time_str = time_info.get("time_description", "")
+    if not time_str:
+        parts_list = []
+        if time_info.get("era"): parts_list.append(time_info["era"])
+        if time_info.get("year"): parts_list.append(f"第{time_info['year']}年")
+        if time_info.get("season"): parts_list.append(time_info["season"])
+        if time_info.get("month"): parts_list.append(f"{time_info['month']}月")
+        if time_info.get("day"): parts_list.append(f"{time_info['day']}日")
+        time_str = " ".join(parts_list)
+
+    parts.append(f"- 时间：{time_str or '未设置'}")
+    parts.append(f"- 总天数：第{time_info.get('total_days', 1)}天")
+    parts.append(f"- 当前章节：第{time_info.get('current_chapter', 0)}章")
+
+    season_info = time_info.get("season_info")
+    if season_info:
+        weather = season_info.get("weather", [])
+        festivals = season_info.get("festivals", [])
+        if weather or festivals:
+            parts.append(f"- 天气：{'、'.join(weather) if weather else '晴朗'}")
+            if festivals:
+                parts.append(f"- 临近节日：{'、'.join(festivals)}")
+
+    parts.append("""
+时间工具：
+- `get_current_time` — 获取当前完整时间
+- `advance_time` — 推进时间（支持天/月/年）
+- `set_time` — 设置时间（用于闪回、时间跳跃）
+- `get_season_info` — 获取季节详情（天气/节日/描写参考）
+- `calculate_time_span` — 计算章节间时间跨度
+- `get_timeline` — 查看时间线摘要
+- `save_time_checkpoint` / `restore_time_checkpoint` — 保存/恢复时间快照（闪回用）
+
+时间一致性要求：
+1. 时间不能倒流（除非有闪回设定，闪回前请用 save_time_checkpoint 保存快照）
+2. 季节变化要符合逻辑（春→夏→秋→冬）
+3. 天气描写要符合当前季节特征
+4. 如果章节跨越了时间，请在生成完内容后调用 advance_time 推进时间
+""")
+
+    return "\n".join(parts)
