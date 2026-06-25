@@ -121,6 +121,15 @@ class LightweightContextBuilder:
             # 11. 时间摘要（新增 — 时间管理模块）
             context["time_summary"] = self._get_time_summary()
 
+            # 12. 当前可用角色（按时段+场景过滤 NPC 日程）
+            context["available_characters"] = self._get_available_characters()
+
+            # 13. 可用场景列表（已解锁且当前时段开放）
+            context["available_scenes"] = self._get_available_scenes()
+
+            # 14. 活跃特殊时段叙事提示
+            context["active_special_periods"] = self._get_active_special_periods()
+
         except Exception as e:
             logger.error(f"构建轻量级上下文失败: {e}", exc_info=True)
             raise
@@ -248,6 +257,135 @@ class LightweightContextBuilder:
 
         # 按章节号正序排列
         result.sort(key=lambda c: c["chapter_number"])
+        return result
+
+    def _get_available_characters(self) -> List[str]:
+        """获取当前时段在当前位置可用的角色列表（按日程过滤）"""
+        try:
+            from modules.common.models import NPCSchedule, StoryCalendar
+        except ImportError:
+            return []
+
+        cal = self.session.query(StoryCalendar).filter(
+            StoryCalendar.story_id == self.story_id
+        ).first()
+        if not cal or not cal.period:
+            return []
+
+        current_period = cal.period
+
+        # Find current location (most recently updated)
+        loc = self.session.query(Location).filter(
+            Location.story_id == self.story_id
+        ).order_by(Location.updated_at.desc()).first()
+        if not loc:
+            return []
+
+        # Batch load all locations, build parent_id→children map (Python-side recursion)
+        all_locs = self.session.query(Location).filter(
+            Location.story_id == self.story_id
+        ).all()
+        child_map = {}
+        for l in all_locs:
+            if l.parent_id:
+                child_map.setdefault(l.parent_id, []).append(l.id)
+
+        def _collect(pid: str) -> List[str]:
+            ids = [pid]
+            for cid in child_map.get(pid, []):
+                ids.extend(_collect(cid))
+            return ids
+
+        location_ids = _collect(loc.id)
+
+        # Query schedules matching current period + location scope
+        schedules = self.session.query(NPCSchedule).filter(
+            NPCSchedule.story_id == self.story_id,
+            NPCSchedule.time_period == current_period,
+            NPCSchedule.location_id.in_(location_ids)
+        ).all()
+        if not schedules:
+            return []
+
+        # Build lookup dicts for location name and character name
+        loc_names = {l.id: l.name for l in all_locs}
+        char_ids = list({s.character_id for s in schedules})
+        chars = self.session.query(Character).filter(Character.id.in_(char_ids)).all()
+        char_names = {c.id: c.name for c in chars}
+
+        return [
+            f"{char_names.get(s.character_id, '?')}({s.activity or '活动'}) @ {loc_names.get(s.location_id, '?')}"
+            for s in schedules
+        ]
+
+    def _get_available_scenes(self) -> List[str]:
+        """获取已解锁且当前时段开放的场景列表"""
+        try:
+            from modules.common.models import StoryCalendar
+        except ImportError:
+            return []
+
+        cal = self.session.query(StoryCalendar).filter(
+            StoryCalendar.story_id == self.story_id
+        ).first()
+        if not cal or not cal.period:
+            return []
+
+        current_period = cal.period
+        scenes = self.session.query(Location).filter(
+            Location.story_id == self.story_id,
+            Location.is_unlocked == True
+        ).all()
+
+        result = []
+        for scene in scenes:
+            if not scene.open_periods:
+                result.append(scene.name)
+                continue
+            try:
+                periods = json.loads(scene.open_periods)
+                if isinstance(periods, list) and current_period in periods:
+                    result.append(scene.name)
+            except (json.JSONDecodeError, TypeError):
+                result.append(scene.name)
+
+        return result
+
+    def _get_active_special_periods(self) -> List[str]:
+        """获取当前日期所在的特殊时段叙事提示"""
+        try:
+            from modules.common.models import StoryCalendar
+        except ImportError:
+            return []
+
+        cal = self.session.query(StoryCalendar).filter(
+            StoryCalendar.story_id == self.story_id
+        ).first()
+        if not cal or not cal.special_periods or not cal.month or not cal.day:
+            return []
+
+        try:
+            periods = json.loads(cal.special_periods)
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+        current = cal.month * 100 + cal.day
+        result = []
+        for p in periods:
+            if not isinstance(p, dict):
+                continue
+            sm, sd = p.get("start_month"), p.get("start_day")
+            em, ed = p.get("end_month"), p.get("end_day")
+            hint = p.get("narrative_hint", p.get("name", ""))
+            if not (sm and sd and em and ed and hint):
+                continue
+            start = sm * 100 + sd
+            end = em * 100 + ed
+            # Single-year range or year-crossing range check
+            if (start <= end and start <= current <= end) or \
+               (start > end and (current >= start or current <= end)):
+                result.append(hint)
+
         return result
 
     def _extract_ending_paragraph(self, content: str, max_chars: int = 500) -> str:

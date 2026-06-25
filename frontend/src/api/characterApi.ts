@@ -16,6 +16,7 @@ export interface Character {
   name: string;                       // 角色名称
   character_type: string;             // 角色类型: 'protagonist' | 'antagonist' | 'supporting' | 'npc'
   description: string | null;         // 角色描述
+  system_prompt?: string | null;      // 角色专属系统提示词
   created_at: string;                 // 创建时间
   updated_at: string;                 // 最后更新时间
 }

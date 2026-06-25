@@ -98,6 +98,7 @@ export default function CharacterDetailPage() {
   const [editingInfo, setEditingInfo] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editSystemPrompt, setEditSystemPrompt] = useState('');
 
   // ── 关系管理状态 ──
   const [showAddRelationship, setShowAddRelationship] = useState(false);
@@ -176,6 +177,7 @@ export default function CharacterDetailPage() {
     if (!currentCharacter) return;
     setEditName(currentCharacter.name);
     setEditDesc(currentCharacter.description || '');
+    setEditSystemPrompt(currentCharacter.system_prompt || '');
     setEditingInfo(true);
   };
 
@@ -191,6 +193,7 @@ export default function CharacterDetailPage() {
       await updateCharacter(storyId, characterId, {
         name: editName.trim(),
         description: editDesc.trim() || null,
+        system_prompt: editSystemPrompt.trim() || null,
       });
       message.success('角色信息更新成功');
       setEditingInfo(false);
@@ -806,6 +809,21 @@ export default function CharacterDetailPage() {
                 />
               ) : (
                 currentCharacter.description || '暂无描述'
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="角色提示词(System Prompt)" span={2}>
+              {editingInfo ? (
+                <Input.TextArea
+                  value={editSystemPrompt}
+                  onChange={(e) => setEditSystemPrompt(e.target.value)}
+                  rows={6}
+                />
+              ) : (
+                currentCharacter.system_prompt
+                  ? (currentCharacter.system_prompt.length > 100
+                    ? currentCharacter.system_prompt.slice(0, 100) + '...'
+                    : currentCharacter.system_prompt)
+                  : '暂无提示词'
               )}
             </Descriptions.Item>
             <Descriptions.Item label="创建时间">

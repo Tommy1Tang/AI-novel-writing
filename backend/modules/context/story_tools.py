@@ -29,9 +29,11 @@ from modules.common.models import (
     Chapter,
     EntityFeature,
     Event,
+    FeatureDefinition,
     Foreshadow,
     Item,
     Location,
+    NPCSchedule,
     Quest,
     Story,
     WritingRule,
@@ -911,23 +913,47 @@ class StoryToolHandlers:
             .all()
         )
 
-        # 组装信息
-        info = {
-            "name": character.name,
-            "type": character.type,
-            "description": character.description,
-            "features": {},
-            "relationships": [],
-            "memories": [],
-        }
-
-        # 处理特征值
+        # 加载特征定义用于名称查找
+        defs = self.session.query(FeatureDefinition).filter(
+            FeatureDefinition.story_id == self.story_id,
+        ).all()
+        def_name_map = {d.id: d.name for d in defs}  # id -> human-readable name
+        # Build group_name -> {feature_name -> value} mapping
+        # feature_path format: "group_id.feature_id"
+        grouped = {}
         for f in features:
             try:
                 value = json.loads(f.feature_value) if f.feature_value else None
             except (json.JSONDecodeError, TypeError):
                 value = f.feature_value
-            info["features"][f.feature_path] = value
+
+            parts = f.feature_path.split(".")
+            if len(parts) == 2:
+                gid, fid = parts
+            elif len(parts) == 1:
+                # No group — put in "其他"
+                gid, fid = None, parts[0]
+            else:
+                # Unexpected format — skip
+                continue
+
+            group_name = def_name_map.get(gid, "其他") if gid else "其他"
+            feature_name = def_name_map.get(fid, fid)
+
+            if group_name not in grouped:
+                grouped[group_name] = {}
+            grouped[group_name][feature_name] = value
+
+        # 组装信息
+        info = {
+            "name": character.name,
+            "type": character.type,
+            "description": character.description,
+            "system_prompt": character.system_prompt or "",
+            "features": grouped,
+            "relationships": [],
+            "memories": [],
+        }
 
         # 处理关系
         for rel in relationships:
@@ -960,6 +986,27 @@ class StoryToolHandlers:
             info["current_age"] = latest_state.age
             info["current_location"] = latest_state.location_id
             info["current_chapter"] = latest_state.chapter_number
+
+        # ═══════════════════════════════════════════════════════════
+        #  获取 NPC 日程
+        # ═══════════════════════════════════════════════════════════
+        schedules = (
+            self.session.query(NPCSchedule)
+            .filter(
+                NPCSchedule.story_id == self.story_id,
+                NPCSchedule.character_id == character.id,
+            )
+            .all()
+        )
+        daily_schedule = {}
+        for s in schedules:
+            loc = self.session.query(Location).filter(Location.id == s.location_id).first()
+            daily_schedule[s.time_period] = {
+                "activity": s.activity,
+                "location": loc.name if loc else None,
+            }
+        if daily_schedule:
+            info["daily_schedule"] = daily_schedule
 
         return json.dumps(info, ensure_ascii=False, indent=2)
 
@@ -1046,6 +1093,42 @@ class StoryToolHandlers:
             except (json.JSONDecodeError, TypeError):
                 value = f.feature_value
             info["features"][f.feature_path] = value
+
+        # ═══════════════════════════════════════════════════════════
+        #  场景开放状态
+        # ═══════════════════════════════════════════════════════════
+        if location.open_periods:
+            try:
+                info["open_periods"] = json.loads(location.open_periods)
+            except (json.JSONDecodeError, TypeError):
+                info["open_periods"] = []
+        else:
+            info["open_periods"] = []
+
+        info["is_unlocked"] = location.is_unlocked
+        info["unlock_condition"] = location.unlock_condition
+
+        # ═══════════════════════════════════════════════════════════
+        #  在此场景的 NPC 日程（按 location_id 查询，上限 20 条）
+        # ═══════════════════════════════════════════════════════════
+        schedules = (
+            self.session.query(NPCSchedule)
+            .filter(
+                NPCSchedule.story_id == self.story_id,
+                NPCSchedule.location_id == location.id,
+            )
+            .limit(20)
+            .all()
+        )
+        typical_characters = []
+        for s in schedules:
+            char = self.session.query(Character).filter(Character.id == s.character_id).first()
+            typical_characters.append({
+                "name": char.name if char else "未知",
+                "time_period": s.time_period,
+                "activity": s.activity,
+            })
+        info["typical_characters"] = typical_characters
 
         return json.dumps(info, ensure_ascii=False, indent=2)
 

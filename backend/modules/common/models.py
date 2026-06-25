@@ -115,6 +115,9 @@ class Location(Base):
     description = Column(Text)                        # 场景描述
     type = Column(String)                             # 场景类型（如 city, dungeon, forest 等）
     open_hours = Column(Text)                         # 开放时间（JSON 格式）
+    open_periods = Column(Text)                       # 开放时段（JSON 数组，如 ["晚上","深夜"]）
+    unlock_condition = Column(Text)                   # 解锁条件（人类可读描述）
+    is_unlocked = Column(Boolean, default=True)       # 是否已解锁（初始场景默认解锁）
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -467,6 +470,7 @@ class StoryCalendar(Base):
     total_days = Column(Integer, default=1)         # 总天数（唯一时间运算基准）
     time_description = Column(Text)                 # 自由时间描述
     current_chapter = Column(Integer, default=0)
+    special_periods = Column(Text)                    # 特殊时段定义（JSON 数组）
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -544,6 +548,21 @@ class SeasonConfig(Base):
     weather = Column(Text)      # JSON 数组
     festivals = Column(Text)     # JSON 数组
     descriptions = Column(Text)  # JSON 数组
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class NPCSchedule(Base):
+    """NPC 日程表 — 定义 NPC 在特定时段的行为和位置"""
+    __tablename__ = "npc_schedules"
+
+    id = Column(String, primary_key=True)             # 日程唯一标识（UUID）
+    story_id = Column(String, nullable=False)          # 所属故事 ID
+    character_id = Column(String, nullable=False)      # NPC 角色 ID
+    location_id = Column(String)                       # 所在场景 ID
+    time_period = Column(String, nullable=False)       # 时段：早上/中午/下午/晚上/深夜
+    activity = Column(String)                          # 活动描述
+    unlock_condition = Column(Text)                    # 解锁条件（满足后此日程条目激活）
+    day_type = Column(String, default="daily")         # 日期类型：daily=每日, weekend=周末, specific=特定日
     created_at = Column(DateTime, server_default=func.now())
 
 
