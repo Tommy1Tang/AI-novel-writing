@@ -473,9 +473,14 @@ async def get_character_features(story_id: str, character_id: str):
 
         result = []
         for f in features:
+            # 解析 feature_path: "group_id.feature_id"
+            parts = f.feature_path.split(".")
+            feature_id = parts[-1]
+            group_id = parts[0] if len(parts) >= 2 else None
+
             # 查询特征定义
             feature_def = session.query(FeatureDefinition).filter(
-                FeatureDefinition.id == f.feature_path,
+                FeatureDefinition.id == feature_id,
                 FeatureDefinition.story_id == story_id
             ).first()
 
@@ -484,9 +489,9 @@ async def get_character_features(story_id: str, character_id: str):
 
             # 查询特征组名称
             group_name = None
-            if feature_def and feature_def.parent_id:
+            if group_id:
                 group_def = session.query(FeatureDefinition).filter(
-                    FeatureDefinition.id == feature_def.parent_id,
+                    FeatureDefinition.id == group_id,
                     FeatureDefinition.story_id == story_id
                 ).first()
                 group_name = group_def.name if group_def else None
