@@ -376,8 +376,8 @@ class StoryImporter:
                     id=generate_id(), story_id=self.story_id,
                     character_id_1=self.char_ids[char_a_name],
                     character_id_2=protagonist_id,
-                    relationship_type=rtype, affinity=affinity,
-                    description=desc,
+                    relationship_type=rtype,
+                    description=f"affinity:{affinity}" if desc else f"affinity:{affinity}",
                 )
                 self.session.add(cr)
                 count += 1
