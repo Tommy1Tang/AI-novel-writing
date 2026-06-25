@@ -65,6 +65,8 @@
 │      - 规则索引（名称+分类）                                 │
 │      - 记忆索引（角色+数量）                                 │
 │      - 伏笔/任务摘要                                         │
+│      - 当前可用角色（NPCSchedule 按时段+场景自动过滤）       │
+│      - 可用场景+特殊时段（已解锁且当前时段开放）             │
 ├─────────────────────────────────────────────────────────────┤
 │  按需注入层（通过工具调用，重量级）                            │
 │  ├── get_character：角色详细信息（~500 tokens/角色）          │
@@ -89,9 +91,9 @@
 
 | 工具 | 功能 | 使用场景 |
 |------|------|----------|
-| `get_character` | 获取角色详细信息 | 提到某个角色时 |
+| `get_character` | 获取角色详细信息（含日程、特征分组） | 提到某个角色时 |
 | `list_characters` | 列出所有角色 | 需要了解角色列表时 |
-| `get_location` | 获取场景详细信息 | 提到某个场景时 |
+| `get_location` | 获取场景详细信息（含开放时段、在场NPC） | 提到某个场景时 |
 | `get_item` | 获取物品详细信息 | 提到某个物品时 |
 | `get_foreshadows` | 获取伏笔列表 | 需要了解伏笔状态时 |
 | `get_quests` | 获取任务列表 | 需要了解任务进度时 |
@@ -826,6 +828,52 @@ backend/data/
 - character_time_states — 角色时间状态
 - season_configs — 季节配置
 - time_checkpoints — 时间检查点
+- npc_schedules — NPC 日程（按时段定义角色所在位置和行为）
+
+---
+
+## 新特性（Phase 5 增强）
+
+### NPC 日程系统
+
+通过 `npc_schedules` 表定义角色在特定时段的所在位置和行为。
+
+**工作方式**：
+- 章节生成时，`lightweight_builder` 按「当前时段 + 当前场景」自动过滤日程表
+- 结果注入 System Prompt 的「当前可用角色」段，LLM 无需调用工具即可知道谁在哪
+- `get_character` 和 `get_location` 工具也会自动附带日程信息
+- 支持场景层级展开（如"杏花新村"会递归查询所有子场景的 NPC）
+
+### 场景开放与解锁
+
+- `locations` 表新增 `open_periods`（开放时段）、`is_unlocked`（是否已解锁）、`unlock_condition`（解锁条件）
+- System Prompt 自动过滤并展示当前可用的场景
+- 作者可手动解锁场景（前端编辑 `is_unlocked`）
+
+### 上下文装配管道
+
+```
+NPCSchedule / Location / StoryCalendar
+        ↓
+lightweight_builder (build_context)
+        ↓ 产出 available_characters/scenes/special_periods
+prompt_assembler (assemble_system_prompt)
+        ↓ 注入 System Prompt
+LLM 直接可见当前时段谁在哪、哪些场景可用
+```
+
+### Story Importer Skill
+
+通过 `.agents/skills/story-importer/` 可一键导入外部故事数据：
+- 解析 Markdown 角色/场景文件 → 自动创建特征定义 + 角色 + 特征值
+- 解析时间表 → NPC 日程
+- 解析关系表 → 角色关系
+- 解析 JSON → 物品/事件/任务/伏笔/写作规则
+
+```bash
+cd backend
+python scripts/import_engine.py --config config.json --data "D:\故事文件夹"
+```
 
 ---
 

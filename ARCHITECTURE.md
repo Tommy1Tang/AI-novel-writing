@@ -181,6 +181,59 @@
 
 ---
 
+### 2.3 上下文装配流水线（Context Assembly Pipeline）
+
+NPCSchedule 系统、Location 开放机制和 StoryCalendar 特殊时段共同构成了一个数据装配管道，
+在每次章节生成前自动过滤、注入上下文：
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  NPCSchedule 表     Location 表          StoryCalendar 表        │
+│  (NPC日程定义)      (开放时段+解锁条件)   (特殊时段定义)          │
+└────────┬───────────────────┬───────────────────┬─────────────────┘
+         │                   │                   │
+         ▼                   ▼                   ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  lightweight_builder.py (LightweightContextBuilder.build_context) │
+│                                                                   │
+│   _get_available_characters()     — 按 current_period 过滤 NPC    │
+│   _get_available_scenes()         — 按 is_unlocked + open_periods │
+│   _get_active_special_periods()   — 按当前日期匹配特殊时段        │
+│                                                                   │
+│  输出 context dict 中新增三个 key：                                │
+│  ├── "available_characters": ["林远(修炼) @ 后山", ...]          │
+│  ├── "available_scenes": ["练功房", "藏经阁", ...]               │
+│  └── "active_special_periods": ["中秋赏月", ...]                 │
+└──────────────────────────────────┬────────────────────────────────┘
+                                   │
+                                   ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  prompt_assembler.py (assemble_system_prompt)                     │
+│                                                                   │
+│  _build_scene_context_section()   — 将可用场景/特殊时段拼入       │
+│  _build_story_state_section()     — 优先展示 available_characters │
+│                                                                   │
+│  输出 System Prompt 新增两个区块：                                 │
+│  ├── ## 当前可用场景（已解锁+当前时段开放）                      │
+│  └── ## 当前特殊时段（如节日/活动叙事提示）                      │
+└──────────────────────────────────┬────────────────────────────────┘
+                                   │
+                                   ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  chat.py (Agent Loop)                                             │
+│                                                                   │
+│  将组装好的 System Prompt 注入 LLM messages，                     │
+│  LLM 可见当前场景中「谁在哪做什么」、哪些场景可去、                │
+│  当前是否有特殊时段叙事提示。                                     │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+这条管道在每次 `LightweightContextBuilder.build_context()` 调用时自动执行，
+无需手动触发。LLM 不再需要猜测 NPC 的位置和场景的开放状态，
+而是直接从 System Prompt 中获得经过时间+地点双重过滤的信息。
+
+---
+
 ## 3. 核心组件设计
 
 ### 3.1 章节生成协调器（ChapterGenerator）
@@ -622,6 +675,59 @@ class VectorStoreManager:
 
 ---
 
+### 3.5 NPC 日程系统（NPCSchedule）
+
+**用途**：定义 NPC 在特定时段的所在位置和行为，使 AI 在生成章节时能正确判断「谁在哪、在做什么」。
+
+**核心数据模型**（`npc_schedules` 表）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `id` | TEXT PK | 日程唯一标识 |
+| `story_id` | TEXT FK | 所属故事 |
+| `character_id` | TEXT FK | NPC 角色 ID |
+| `location_id` | TEXT FK | 所在场景 ID |
+| `time_period` | TEXT | 时段（早上/中午/下午/晚上/深夜） |
+| `activity` | TEXT | 活动描述（如「在后山修炼」「在集市摆摊」） |
+| `unlock_condition` | TEXT | 前置解锁条件（满足后此日程条目激活） |
+| `day_type` | TEXT | 日期类型（daily=每日, weekend=周末, specific=特定日） |
+
+**三条注入通道**：
+
+```
+┌─ 通道一：System Prompt「当前可用角色」──────────────────────┐
+│  lightweight_builder._get_available_characters()             │
+│  → 按 current_period + 当前场景层级过滤 NPC 日程             │
+│  → 输出格式："林远(修炼) @ 后山"                            │
+└──────────────────────────────────────────────────────────────┘
+
+┌─ 通道二：get_character 工具返回 daily_schedule ──────────────┐
+│  story_tools.get_character()                                  │
+│  → 返回该 NPC 所有时段的日程（time_period → activity）        │
+└──────────────────────────────────────────────────────────────┘
+
+┌─ 通道三：get_location 工具返回 typical_characters ───────────┐
+│  story_tools.get_location()                                   │
+│  → 返回在该场景有日程的 NPC 列表（含时段+活动）              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**时间+地点双重过滤逻辑**（`_get_available_characters`）：
+
+```python
+# 1. 查询 StoryCalendar 获取 current_period
+# 2. 查询当前 Location，通过 parent_id 递归收集所有子场景 ID
+# 3. 在 npc_schedules 中匹配 time_period == current_period
+#    AND location_id IN (子场景列表)
+# 4. 返回匹配的 NPC 列表（含活动描述和具体位置）
+```
+
+此系统使 NPC 的行为具有时间维度的可预测性。LLM 在生成章节时可以
+准确描述一个 NPC 在特定时间应该在何处、做什么事情，
+从而提升故事的真实感和一致性。
+
+---
+
 ## 4. 数据库设计
 
 ### 4.1 SQLite 表结构
@@ -700,7 +806,10 @@ CREATE TABLE locations (
     description TEXT,
     parent_id TEXT,  -- 父场景（实现层级结构）
     type TEXT,  -- city, district, building, room
-    open_hours TEXT,  -- 开放时段 JSON
+    open_hours TEXT,  -- 开放时段 JSON（旧字段，兼容用）
+    open_periods TEXT,  -- 开放时段 JSON 数组（如 ["晚上","深夜"]），场景过滤用
+    unlock_condition TEXT,  -- 解锁条件描述（如 "完成第三章后自动解锁"）
+    is_unlocked BOOLEAN DEFAULT true,  -- 是否已解锁（初始场景默认解锁）
     atmosphere TEXT,  -- 氛围描述
     social_norms TEXT,  -- 社交规范
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -830,22 +939,26 @@ CREATE TABLE foreshadows (
 );
 
 -- ========== NPC 日程表 ==========
+-- 用于 Context Assembly Pipeline 的三个注入通道
 CREATE TABLE npc_schedules (
     id TEXT PRIMARY KEY,
     story_id TEXT NOT NULL,
     character_id TEXT NOT NULL,
-    -- 时间条件
-    day_type TEXT,  -- weekday, weekend, holiday, specific
-    specific_date TEXT,  -- 具体日期（如果是 specific）
-    time_slot TEXT,  -- morning, noon, afternoon, evening, night
-    -- 位置
-    location_id TEXT NOT NULL,
-    -- 行为
-    activity TEXT,  -- 在做什么
+    location_id TEXT,  -- 所在场景 ID（nullable：某些活动不绑定具体场景）
+    time_period TEXT NOT NULL,  -- 时段：早上/中午/下午/晚上/深夜
+    activity TEXT,  -- 活动描述（如「在集市摆摊」「在后山修炼」）
+    unlock_condition TEXT,  -- 解锁条件（满足后此日程条目激活）
+    day_type TEXT DEFAULT 'daily',  -- daily=每日, weekend=周末, specific=特定日
     FOREIGN KEY (story_id) REFERENCES stories(id),
     FOREIGN KEY (character_id) REFERENCES characters(id),
     FOREIGN KEY (location_id) REFERENCES locations(id)
 );
+
+-- StoryCalendar 表新增字段（已存在但补充说明）：
+-- special_periods TEXT  -- 特殊时段定义 JSON 数组，每项含：
+--   { "name": "中秋", "start_month": 8, "start_day": 15,
+--     "end_month": 8, "end_day": 15, "narrative_hint": "赏月、吃月饼" }
+-- 由 _get_active_special_periods() 根据当前日期自动匹配并注入 System Prompt
 
 -- ========== 角色记忆表（私人记忆） ==========
 CREATE TABLE character_memories (
@@ -1029,6 +1142,7 @@ async def get_character_status(
     - 携带物品清单
     - 当前位置
     - 与其他角色的关系
+    - 日常日程（daily_schedule — 按 time_period 分段的 NPC 活动表）
     
     Args:
         story_id: 故事 ID
@@ -1037,11 +1151,45 @@ async def get_character_status(
     
     Returns:
         角色完整状态信息
+
+    注意：
+    - 特征值（features）按特征组名分组返回，格式为
+      { "基础信息": {"姓名": "林远", "年龄": 18}, "外貌": {"发型": "黑色短发"} }
+    - 如果角色是 NPC，返回 daily_schedule 字段，包含各时段的活动和位置
     """
     ...
 ```
 
-### 5.5 世界观查询工具
+### 5.5 场景详细查询工具
+
+```python
+@tool
+async def get_location(
+    story_id: str,
+    name: str
+) -> dict:
+    """
+    获取场景的详细状态信息。
+    
+    返回信息包括：
+    - 场景描述（description、type）
+    - 特征值（按特征组名分组）
+    - 开放时段（open_periods — JSON 数组，如 ["晚上","深夜"]）
+    - 解锁状态（is_unlocked + unlock_condition 条件描述）
+    - 常驻角色（typical_characters — 在该场景有 NPC 日程的角色列表，
+      包含 time_period 和 activity）
+    
+    Args:
+        story_id: 故事 ID
+        name: 场景名称
+    
+    Returns:
+        场景完整信息
+    """
+    ...
+```
+
+### 5.6 世界观查询工具
 
 ```python
 @tool
@@ -1080,12 +1228,15 @@ async def query_world_lore(
 总预算：约 8000 tokens（输入）
 
 ┌─────────────────────────────────────────────────────────────┐
-│  必读部分（约 3000 tokens）                                  │
+│  必读部分（约 3500 tokens）                                  │
 │                                                             │
 │  - 系统提示词：500 tokens                                   │
 │  - 当前状态：500 tokens（主角属性、位置、时间）             │
+│  - 当前可用角色+场景+特殊时段：300 tokens                   │
+│    （由 NPCSchedule 管道自动过滤，替代旧的 npcs_in_scene）  │
 │  - 最近 3 章摘要：1500 tokens                               │
 │  - 上一章结尾：500 tokens                                   │
+│  - 时间信息：200 tokens（故事日历、季节天气）               │
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐

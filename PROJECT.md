@@ -70,8 +70,18 @@ AI 故事编写引擎是一个通用的小说写作辅助工具，支持任何�
 
 ```
 D:\AI故事编写引擎\
+├── .agents/
+│   └── skills/
+│       └── story-importer/       # 故事导入技能
+│           ├── SKILL.md
+│           ├── references/
+│           │   ├── config_template.json  # 导入配置模板
+│           │   └── md_format_guide.md    # Markdown 格式指南
+│           └── scripts/
+│               └── import_engine.py      # 配置驱动导入引擎
+│
 ├── backend/
-│   ├── api/                    # API 路由（19 个路由文件，115 个端点）
+│   ├── api/                    # API 路由（19 个路由文件，115+ 个端点）
 │   │   ├── calendar.py         # 故事日历管理
 │   │   ├── chapters.py         # 章节管理
 │   │   ├── characters.py       # 角色管理
@@ -94,15 +104,15 @@ D:\AI故事编写引擎\
 │   ├── modules/
 │   │   ├── common/             # 公共模块
 │   │   │   ├── database.py     # 数据库连接
-│   │   │   ├── models.py       # 数据模型（21 张表）
+│   │   │   ├── models.py       # 数据模型（22 张表）
 │   │   │   ├── utils.py        # 工具函数
 │   │   │   ├── import_utils.py # 批量导入工具
 │   │   │   └── exceptions.py   # 自定义异常
 │   │   ├── context/            # 上下文构建
 │   │   │   ├── builder.py      # 全量上下文构建器
-│   │   │   ├── lightweight_builder.py  # 轻量级上下文构建器
-│   │   │   ├── prompt_assembler.py     # Prompt 组装器
-│   │   │   └── story_tools.py  # 21 个 LLM 工具定义与处理
+│   │   │   ├── lightweight_builder.py  # 轻量级上下文构建器（含日程/场景过滤）
+│   │   │   ├── prompt_assembler.py     # Prompt 组装器（含时间/场景/特殊时段注入）
+│   │   │   └── story_tools.py  # 21 个 LLM 工具定义与处理（含 NPC 日程）
 │   │   ├── time/               # 时间管理模块
 │   │   │   ├── season_manager.py        # 季节管理
 │   │   │   ├── season_description.py    # 季节描写生成
@@ -119,6 +129,8 @@ D:\AI故事编写引擎\
 │   │   ├── vector/             # 向量存储
 │   │   │   └── store.py        # ChromaDB 封装
 │   │   └── settings/           # 系统设置模块
+│   ├── scripts/                # 独立脚本
+│   │   └── import_engine.py    # 配置驱动的通用故事数据导入引擎
 │   ├── data/                   # 数据目录
 │   │   ├── main.db             # 主数据库（故事列表）
 │   │   ├── settings.json       # 系统配置
@@ -129,7 +141,7 @@ D:\AI故事编写引擎\
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── api/                # API 封装（11 个模块）
+│   │   ├── api/                # API 封装（11 个模块 + index.ts）
 │   │   │   ├── index.ts        # 基础配置 + 故事/系统设置 API
 │   │   │   ├── chapterApi.ts
 │   │   │   ├── characterApi.ts
@@ -158,7 +170,7 @@ D:\AI故事编写引擎\
 │   │   │   ├── StoryDetailPage.tsx
 │   │   │   ├── ChatPage.tsx
 │   │   │   ├── CharacterListPage.tsx
-│   │   │   ├── CharacterDetailPage.tsx
+│   │   │   ├── CharacterDetailPage.tsx  # 含 system_prompt 编辑器
 │   │   │   ├── LocationListPage.tsx
 │   │   │   ├── LocationDetailPage.tsx
 │   │   │   ├── ItemListPage.tsx
@@ -212,7 +224,7 @@ D:\AI故事编写引擎\
 └── 角色导入模板.json            # 批量导入模板
 ```
 
-## 数据库表（21 张）
+## 数据库表（22 张）
 
 ### 故事核心
 | 表名 | 说明 |
@@ -224,8 +236,8 @@ D:\AI故事编写引擎\
 ### 物品/关系
 | 表名 | 说明 |
 |------|------|
-| characters | 角色基础信息 |
-| locations | 场景信息（支持层级结构） |
+| characters | 角色基础信息（含 system_prompt 字段） |
+| locations | 场景信息（支持层级结构，含 open_periods/unlock 控制） |
 | items | 物品信息 |
 | character_relationships | 角色关系 |
 | location_connections | 场景连通性 |
@@ -249,13 +261,18 @@ D:\AI故事编写引擎\
 | 表名 | 说明 |
 |------|------|
 | time_units | 时间单位定义（纪元/年/季/月/日/时段） |
-| story_calendar | 故事日历（当前时间状态，每故事唯一） |
+| story_calendar | 故事日历（当前时间状态，每故事唯一，含 special_periods） |
 | chapter_timelines | 章节时间线（每章起止时间） |
 | character_time_states | 角色时间状态（年龄/位置/状态追踪） |
 | season_configs | 季节配置（天气/节日/描写参考） |
 | time_checkpoints | 时间检查点（闪回/时间跳跃恢复） |
 
-## API 端点（115 个，19 个路由文件）
+### NPC 日程（Phase 5 增强新增）
+| 表名 | 说明 |
+|------|------|
+| npc_schedules | NPC 日程表（定义 NPC 在特定时段的行为和位置） |
+
+## API 端点（115+ 个，19 个路由文件）
 
 ### 故事管理（stories.py — 9 个）
 - `GET /api/stories/` — 故事列表
@@ -272,7 +289,7 @@ D:\AI故事编写引擎\
 - `POST /api/stories/{id}/characters/` — 创建角色
 - `GET /api/stories/{id}/characters/` — 角色列表
 - `GET /api/stories/{id}/characters/{cid}` — 角色详情
-- `PUT /api/stories/{id}/characters/{cid}` — 更新角色
+- `PUT /api/stories/{id}/characters/{cid}` — 更新角色（含 system_prompt）
 - `DELETE /api/stories/{id}/characters/{cid}` — 删除角色
 - `GET /api/stories/{id}/characters/{cid}/time-states` — 角色时间状态
 - `PUT /api/stories/{id}/characters/{cid}/features` — 更新特征值
@@ -416,9 +433,9 @@ D:\AI故事编写引擎\
 
 | 工具 | 功能 | 使用场景 |
 |------|------|----------|
-| `get_character` | 获取角色详细信息（含特征值、关系、记忆、年龄） | 提到某个角色时 |
+| `get_character` | 获取角色详细信息（含特征值、关系、记忆、年龄、日程） | 提到某个角色时 |
 | `list_characters` | 列出所有角色（支持按类型筛选） | 需要了解角色列表时 |
-| `get_location` | 获取场景详细信息（含特征值） | 提到某个场景时 |
+| `get_location` | 获取场景详细信息（含特征值、开放时段、NPC 日程） | 提到某个场景时 |
 | `get_item` | 获取物品详细信息（含特征值、持有者） | 提到某个物品时 |
 | `get_foreshadows` | 获取伏笔列表（支持按状态筛选） | 需要了解伏笔状态时 |
 | `get_quests` | 获取任务列表（支持按状态筛选） | 需要了解任务进度时 |
@@ -447,6 +464,18 @@ D:\AI故事编写引擎\
 |------|------|----------|
 | `get_upcoming_events` | 获取即将触发的事件和可解锁的任务 | 了解未来剧情走向 |
 | `check_time_consistency` | 检查章节内容的时间一致性 | 验证时间线有无冲突 |
+
+### LLM 工具更新说明
+
+**get_character 增强**：
+- 返回 `system_prompt` 字段（角色专属系统提示词）
+- 返回 `current_age`、`current_location`、`current_chapter`（从 CharacterTimeState 获取）
+- 返回 `daily_schedule`（从 NPCSchedule 获取，按时段分组展示 NPC 的位置和活动）
+
+**get_location 增强**：
+- 返回 `open_periods`（场景开放时段，如 ["早上","中午","下午"]）
+- 返回 `is_unlocked` / `unlock_condition`（场景解锁状态）
+- 返回 `typical_characters`（在此场景有日程的 NPC 列表）
 
 ## 时间管理模块
 
@@ -479,6 +508,48 @@ D:\AI故事编写引擎\
 - **即将发生面板**：前端显示距触发 ≤7 天的红色警告
 - **AI 感知**：`get_upcoming_events` 工具供 LLM 写作时查询
 
+## 上下文按需加载系统（Phase 5 增强）
+
+### 轻量级上下文构建器（lightweight_builder.py）
+
+在原有摘要基础上新增三个注入项：
+
+| 注入项 | 来源 | 说明 |
+|--------|------|------|
+| `available_characters` | NPCSchedule + StoryCalendar.period | 根据当前时段+当前位置层级过滤，列出在该场景有日程的 NPC |
+| `available_scenes` | Location.is_unlocked + open_periods | 已解锁且当前时段开放的可达场景列表 |
+| `active_special_periods` | StoryCalendar.special_periods | 遍历特殊时段定义，匹配当前日期返回叙事提示 |
+
+**可用角色过滤逻辑**：
+1. 获取 StoryCalendar 的当前时段（period）
+2. 获取最近更新的场景及其所有子场景（递归 Python 侧 parent_id 查找）
+3. 查询 NPCSchedule 匹配 (当前时段 + 场景 ID 范围)
+4. 返回 `角色名(活动) @ 场景名` 格式的列表
+
+**可用场景过滤逻辑**：
+1. 查询所有 `is_unlocked = True` 的场景
+2. 对每个场景检查其 `open_periods` JSON 是否包含当前时段
+3. 无 open_periods 定义的场景默认全程可用
+
+### Prompt 组装器（prompt_assembler.py）
+
+System Prompt 新增两个区域：
+
+**第 4.5 节 — 时间信息**（`_build_time_section`）：
+- 当前时间描述（纪元/年/季节/月/日/时段）
+- 总天数 + 当前章节号
+- 天气与临近节日
+- 时间工具使用说明
+- 时间一致性要求
+
+**第 4.6 节 — 可用场景与特殊时段**（`_build_scene_context_section`）：
+- 当前可用场景列表（最多 10 个）
+- 活跃特殊时段叙事提示（如"雨季"、"收获节"）
+
+**故事状态更新**（`_build_story_state_section`）：
+- 优先使用 `available_characters` 展示当前时段的 NPC
+- 若无日程过滤结果，回退到默认的 `active_characters` 列表
+
 ## 前端页面（22 条路由 → 20 个页面 + 8 个组件 + 11 个 Store + 11 个 API 模块）
 
 ### 路由表
@@ -491,7 +562,7 @@ D:\AI故事编写引擎\
 | `/stories/:storyId` | StoryDetailPage | 故事详情 |
 | `/stories/:storyId/chat` | ChatPage | 故事编写对话（核心） |
 | `/stories/:storyId/characters` | CharacterListPage | 角色列表 |
-| `/stories/:storyId/characters/:id` | CharacterDetailPage | 角色详情 |
+| `/stories/:storyId/characters/:id` | CharacterDetailPage | 角色详情（含 system_prompt 编辑器） |
 | `/stories/:storyId/locations` | LocationListPage | 场景列表 |
 | `/stories/:storyId/locations/:id` | LocationDetailPage | 场景详情 |
 | `/stories/:storyId/items` | ItemListPage | 物品列表 |
@@ -508,6 +579,66 @@ D:\AI故事编写引擎\
 | `/stories/:storyId/time/config` | TimeConfigPage | 时间配置 |
 | `/stories/:storyId/relationships` | 见 CharacterDetailPage | 关系管理（内嵌） |
 
+### System Prompt 编辑器
+
+CharacterDetailPage 在基本信息编辑中新增了 "角色提示词(System Prompt)" 字段：
+- 使用 Ant Design `Input.TextArea`（6 行）
+- 编辑模式下可修改，保存时通过 PUT /characters/{cid} 接口提交
+- 显示模式下截断至 100 字展示
+- 用于定义角色专属系统提示词，在 LLM 工具返回的 `get_character` 结果中附带
+
+## Story Importer 技能
+
+项目新增了配置驱动的批量导入能力：
+
+### 位置
+- **技能定义**：`.agents/skills/story-importer/SKILL.md`
+- **导入脚本**：`backend/scripts/import_engine.py`
+- **配置模板**：`.agents/skills/story-importer/references/config_template.json`
+- **格式指南**：`.agents/skills/story-importer/references/md_format_guide.md`
+
+### 核心功能
+
+`import_engine.py` 是一个独立的 CLI 脚本，通过 JSON 配置文件驱动导入流程：
+
+```bash
+cd backend
+python scripts/import_engine.py --config ../config.json --data "D:\故事文件夹"
+```
+
+### 导入步骤（13 步）
+
+1. **创建故事** — 调用 StoryRepository 创建新故事
+2. **创建特征定义** — 从配置的 feature_groups 生成 FeatureDefinition + FeatureGroupFeature
+3. **导入角色** — 解析 Markdown 文件或 JSON 格式的角色数据
+4. **导入场景** — 解析 Markdown 文件或 JSON 格式的场景数据（含开放时段）
+5. **导入 NPC 日程** — 从时间维度总表解析 NPCSchedule
+6. **导入角色关系** — 从家庭关系总表 + JSON 关系数据解析 CharacterRelationship
+7. **导入写作规则** — 从 JSON 导入 writing_rules
+8. **导入物品** — 从 JSON 导入 inventory
+9. **导入事件** — 从 JSON 导入 events
+10. **导入任务** — 从 JSON 导入 tasks
+11. **导入伏笔** — 从 JSON 导入 plot_hooks
+12. **配置时间系统** — 创建 StoryCalendar + TimeUnit + SeasonConfig
+13. **设置特殊时段** — 将 special_periods 写入 StoryCalendar
+
+### 角色 Markdown 解析模式
+
+| 模式 | 说明 | 示例 |
+|------|------|------|
+| `bullet_list` | 逐行解析 `- **key**：value` | `- **年龄**：38岁` |
+| `table` | 解析 Markdown 表格 | `\| 头发 \| 出油酸味 \|` |
+| `text` | 整章内容作为单个特征值 | 长篇描述 |
+
+### 配置驱动设计
+
+导入引擎完全由 JSON 配置驱动，不硬编码任何故事设定：
+- `feature_groups` — 定义故事的特征体系
+- `character_sections` — 映射 .md 章节到特征组
+- `system_prompt_sections` — 指定哪些章节作为角色的 system_prompt
+- `time_system` — 月份/时段/起始时间
+- `data_sources` — 数据文件路径
+
 ## 开发进度
 
 | 阶段 | 内容 | 状态 |
@@ -521,6 +652,47 @@ D:\AI故事编写引擎\
 | | P1: 季节系统（天气生成器、节日管理、描写生成器、季节配置 API/前端） | ✅ 完成 |
 | | P2: 高级功能（时间线视图、角色年龄追踪、LLM 时间工具集成） | ✅ 完成 |
 | | P3: 时间事件触发系统（Event/Quest 时间绑定、自动激活、即将发生面板） | ✅ 完成 |
+| Phase 5 增强 | NPC 日程与上下文注入 | ✅ 完成 |
+| | NPCSchedule 表（NPC 按时段的行为/位置定义） | ✅ 完成 |
+| | get_character/daily_schedule 注入（LLM 工具返回 NPC 日程） | ✅ 完成 |
+| | get_location/open_periods/typical_characters（场景开放控制） | ✅ 完成 |
+| | lightweight_builder 注入（available_characters/scenes/special_periods） | ✅ 完成 |
+| | prompt_assembler 新区域（时间/场景/特殊时段注入） | ✅ 完成 |
+| | character system_prompt 编辑器（前端 + 后端） | ✅ 完成 |
+| | Story Importer Skill 与 import_engine.py | ✅ 完成 |
+
+## 最近变更（Phase 5 增强）
+
+### NPCSchedule 表
+新增 `npc_schedules` 表（第 22 张表），定义 NPC 在特定时段的行为和位置：
+- `character_id` - NPC 角色 ID
+- `location_id` - 所在场景 ID
+- `time_period` - 时段（早上/中午/下午/晚上/深夜）
+- `activity` - 活动描述
+- `unlock_condition` - 解锁条件
+- `day_type` - 日期类型（每日/周末/特定日）
+
+### LLM 工具增强
+- `get_character` 增加 `daily_schedule` 字段，按时段返回 NPC 的位置和活动
+- `get_location` 增加 `open_periods`、`is_unlocked`、`unlock_condition`、`typical_characters` 字段
+- `get_character` 增加 `system_prompt` 字段返回角色专属提示词
+
+### 上下文注入增强
+- lightweight_builder 新增 `_get_available_characters()` — 按时段+位置过滤 NPC
+- lightweight_builder 新增 `_get_available_scenes()` — 检测解锁和开放时段
+- lightweight_builder 新增 `_get_active_special_periods()` — 检测特殊时段叙事提示
+- prompt_assembler 新增 `_build_scene_context_section()` — 场景与特殊时段注入
+- prompt_assembler 新增 `_build_time_section()` — 时间信息注入
+
+### 前端增强
+- CharacterDetailPage 新增 `system_prompt` 编辑器和展示（TextArea，6 行）
+- 角色更新 API 新增 `system_prompt` 字段支持
+
+### 导入引擎
+- 新增 `backend/scripts/import_engine.py` — 配置驱动的故事数据导入引擎
+- 新增 `.agents/skills/story-importer/` — Story Importer 技能
+- 支持从 Markdown + JSON 混合格式导入完整故事设定
+- 13 步自动化导入流程，含 NPC 日程、关系、时间系统
 
 ## 设计文档
 
@@ -562,10 +734,11 @@ npm run dev
 
 ## 下一步
 
-1. 端到端测试时间触发事件流程（配置触发时间 → 推进时间 → 验证自动激活 → 确认 AI 感知）
-2. 系统集成测试（跨模块流程，如创建角色 → 设定特征 → 编写章节 → 提取实体）
-3. 批量导入功能完善（场景/物品导入后的特征值正确性验证）
-4. 用户体验优化（加载状态、错误提示、操作引导）
+1. 端到端测试 NPC 日程系统（配置日程 → AI 写作时感知 → 注入上下文）
+2. 端到端测试时间触发事件流程（配置触发时间 → 推进时间 → 验证自动激活 → 确认 AI 感知）
+3. 系统集成测试（跨模块流程，如创建角色 → 设定特征 → 编写章节 → 提取实体）
+4. Story Importer 对多种故事类型的适配性和稳定性验证
+5. 用户体验优化（加载状态、错误提示、操作引导）
 
 ## Git 信息
 
