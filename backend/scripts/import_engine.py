@@ -145,7 +145,7 @@ class StoryImporter:
                 c = Character(
                     id=cid, story_id=self.story_id, name=name,
                     type="protagonist" if name == "阿哲" else "npc",
-                    description=role, status="active",
+                    description=role or None, status="active",
                 )
                 self.session.add(c)
                 self.char_ids[name] = cid

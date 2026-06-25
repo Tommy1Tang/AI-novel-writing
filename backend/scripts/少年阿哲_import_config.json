@@ -105,7 +105,7 @@
 
   "system_prompt_sections": {
     "_comment": "这些 .md 章节的内容会被追加到角色的 system_prompt 字段",
-    "sections": ["## 性格", "## 攻略入口", "## 特殊价值", "## 母亲绿奴转化线"]
+    "sections": ["## 性格", "## 核心人设", "## 攻略入口", "## 特殊价值", "## 母亲绿奴转化线"]
   },
 
   "skip_sections": {
