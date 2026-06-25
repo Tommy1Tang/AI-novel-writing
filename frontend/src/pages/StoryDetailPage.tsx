@@ -1,7 +1,34 @@
 /**
  * 故事详情页面
  *
- * 展示故事的详细信息，并提供进入各子功能的入口。
+ * ═══════════════════════════════════════════════
+ * 故事详情页是故事维度的「导航中心」。
+ * 用户进入一个故事后首先看到此页面，然后选择进入具体功能模块。
+ *
+ * ### 页面职责
+ *
+ * 1. 展示故事统计概览（章节数、角色数、场景数、故事状态）
+ * 2. 提供标签页切换导航 → 选择功能入口
+ * 3. 功能入口卡片 → 点击跳转到对应的管理页面
+ * 4. 快速操作卡片（快速编写、查看角色、查看场景等快捷入口）
+ * 5. 支持在线编辑故事名称和简介
+ *
+ * ### 状态管理（Zustand）
+ *
+ * - useStoryStore：管理 currentStory、loading 状态
+ *   - fetchStory(storyId)：从 API 加载故事详情
+ *   - clearCurrentStory()：组件卸载时清理
+ *   - updateStory()：保存故事信息编辑
+ *
+ * ### useEffect 清理模式
+ *
+ * 注意 return 语句中的清理函数：
+ * useEffect(() => {
+ *   fetchStory(storyId);
+ *   return () => clearCurrentStory();  // 组件卸载时调用
+ * }, [storyId, ...]);
+ *
+ * 这是 React 的「清理副作用」模式，防止组件卸载后数据残留。
  *
  * 功能：
  * - 显示故事基本信息（名称、简介、状态、统计数据）
@@ -15,8 +42,21 @@
  * - 微交互动画，提升用户体验
  */
 
+// ── React Hooks ──
+// useEffect: 生命周期管理（加载数据、清理数据）
+// useState:  本地状态管理（当前标签页、编辑状态）
 import { useEffect, useState } from 'react';
+// ── React Router ──
+// useParams: 提取 URL 路由参数（如 /stories/:storyId → { storyId: "xxx" }）
+// useNavigate: 编程式导航
 import { useParams, useNavigate } from 'react-router-dom';
+// ── Zustand Store ──
+// useStoryStore: 故事相关的全局状态和方法
+//   currentStory: 当前展示的故事数据
+//   loading:      数据加载中标记
+//   fetchStory:   从 API 加载故事详情
+//   clearCurrentStory: 清理当前故事（组件卸载时调用）
+//   updateStory:  更新故事信息
 import { useStoryStore } from '../stores/storyStore';
 
 /**
@@ -25,19 +65,33 @@ import { useStoryStore } from '../stores/storyStore';
  * 故事详情页面，展示故事信息和功能入口。
  */
 export default function StoryDetailPage() {
+  // ── URL 路由参数 ──
+  // 从 /stories/:storyId 路径中提取故事 ID
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
+
+  // ── Zustand Store ──
+  // 解构 useStoryStore 中的状态和方法
   const { currentStory, loading, fetchStory, clearCurrentStory, updateStory } = useStoryStore();
 
-  // 当前激活的标签页
+  // ── 本地状态 ──
+  // activeTab: 当前激活的功能标签页，默认显示「故事编写」
   const [activeTab, setActiveTab] = useState('chat');
 
-  // 故事信息编辑状态
+  // ── 故事信息编辑状态 ──
+  // editing:   是否处于编辑模式
+  // editName:  编辑中的故事名称
+  // editDesc:  编辑中的故事描述
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
 
-  // 加载故事详情，离开时清除
+  // ── useEffect：加载故事详情 + 清理 ──
+  // 流程：
+  // 1. 组件挂载或 storyId 变化时，调用 API 加载故事数据
+  // 2. return 的清理函数会在组件卸载时调用
+  // 3. clearCurrentStory() 清空 store 中的 currentStory
+  // 4. 这是防止内存泄漏和状态污染的常见模式
   useEffect(() => {
     if (storyId) {
       fetchStory(storyId);
@@ -45,7 +99,10 @@ export default function StoryDetailPage() {
     return () => clearCurrentStory();
   }, [storyId, fetchStory, clearCurrentStory]);
 
-  // 加载中状态
+  // ── 条件渲染：加载中状态 ──
+  // 当 loading 为 true 或 currentStory 尚未加载完成时，
+  // 显示全屏居中加载动画。
+  // 这种「提前 return」的模式是 React 中处理异步数据加载的常见做法。
   if (loading || !currentStory) {
     return (
       <div 
@@ -58,9 +115,20 @@ export default function StoryDetailPage() {
   }
 
   /**
-   * 功能标签页配置
+   * 功能标签页配置数组
    *
    * 每个标签对应一个功能模块的入口。
+   * 这是一个「数据驱动 UI」的模式：将配置数据集中定义，
+   * 然后在 JSX 中遍历渲染，便于维护和扩展。
+   *
+   * 每个 tabItem 包含：
+   * - key:         标签标识，用于切换和匹配
+   * - label:       显示名称
+   * - icon:        SVG 图标
+   * - description: 功能简介
+   * - color:       主题色（用于按钮和卡片高亮）
+   * - bgColor:     背景色
+   * - path:        点击后的跳转路径
    */
   const tabItems = [
     {
@@ -330,15 +398,34 @@ export default function StoryDetailPage() {
     },
   ];
 
-  // 获取当前激活的标签页信息
+  // ── 获取当前激活标签页的完整信息 ──
+  // 用于渲染功能入口卡片的内容和图标
   const activeTabItem = tabItems.find(item => item.key === activeTab);
 
+  // ═════════════════════════════════════════════════════════
+  // 渲染（JSX）
+  // 整体结构：
+  // ┌──────────────────────────────────────────────┐
+  // │  顶部导航栏（返回 + 故事名称/编辑）            │
+  // ├──────────────────────────────────────────────┤
+  // │  统计卡片（章节 / 角色 / 场景 / 状态）         │
+  // ├──────────────────────────────────────────────┤
+  // │  功能标签页导航（选项卡按钮组）                 │
+  // ├──────────────────────────────────────────────┤
+  // │  功能入口卡片（当前选中标签的详细描述 + 入口）   │
+  // ├──────────────────────────────────────────────┤
+  // │  快速操作区（3 个快捷入口卡片）                 │
+  // └──────────────────────────────────────────────┘
+  // ═════════════════════════════════════════════════════════
   return (
     <div 
       className="min-h-screen"
       style={{ backgroundColor: 'var(--color-bg-secondary)' }}
     >
-      {/* 顶部导航栏 */}
+      {/* ── 顶部导航栏 ──
+          左：返回按钮（跳转到故事列表 /stories）
+          中：故事名称（可点击编辑图标进入编辑模式）
+          编辑模式下显示输入框 + 保存/取消按钮 */}
       <header 
         className="sticky top-0 z-10 backdrop-blur-md"
         style={{ 
@@ -373,6 +460,8 @@ export default function StoryDetailPage() {
             </svg>
             返回
           </button>
+          {/* ── 故事名称 / 编辑区 ──
+              editing 为 true 时显示输入框，false 时显示文本 */}
           <div 
             className="flex-1 min-w-0"
             style={{ 
@@ -398,6 +487,7 @@ export default function StoryDetailPage() {
                 <div className="flex gap-2">
                   <button onClick={async () => {
                     if (storyId && editName.trim()) {
+                      // 调用 API 持久化保存
                       await updateStory(storyId, { name: editName.trim(), description: editDesc.trim() || null });
                       setEditing(false);
                     }
@@ -428,7 +518,13 @@ export default function StoryDetailPage() {
       </header>
 
       <div className="max-w-6xl mx-auto px-6 py-6">
-        {/* 故事统计信息 */}
+        {/* ── 故事统计信息卡片 ──
+             使用 CSS Grid 布局：小屏 2 列，大屏 4 列
+             每个卡片显示一个数字指标 + 标签
+             chapter_count: 章节总数
+             character_count: 角色总数
+             location_count: 场景总数
+             status: 故事状态（创作中/已完成等） */}
         <div 
           className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"
           style={{ animation: 'slideUp 0.5s var(--ease-out)' }}
@@ -547,7 +643,10 @@ export default function StoryDetailPage() {
           </div>
         </div>
 
-        {/* 功能标签页导航 */}
+        {/* ── 功能标签页导航 ──
+             一组可切换的选项卡按钮，点击切换当前显示的功能入口卡片。
+             当前选中项高亮显示（背景色 = 功能主题色，文字白色）。
+             使用 flex-wrap 支持换行，适应不同屏幕宽度。 */}
         <div 
           className="flex flex-wrap gap-2 mb-6"
           style={{ animation: 'slideUp 0.5s var(--ease-out) 0.1s forwards', opacity: 0 }}
@@ -574,7 +673,10 @@ export default function StoryDetailPage() {
           ))}
         </div>
 
-        {/* 功能入口卡片 */}
+        {/* ── 功能入口卡片 ──
+             展示当前选中标签的详细描述和「进入」按钮。
+             activeTabItem 根据当前激活的标签从 tabItems 中查找匹配项。
+             卡片的图标随标签切换而变化。 */}
         <div 
           className="card"
           style={{ 
@@ -643,7 +745,7 @@ export default function StoryDetailPage() {
               </svg>
             </div>
 
-            {/* 内容 */}
+            {/* 功能描述 + 进入按钮 */}
             <div style={{ flex: 1 }}>
               <h3 
                 style={{ 
@@ -694,12 +796,17 @@ export default function StoryDetailPage() {
           </div>
         </div>
 
-        {/* 快速操作区域 */}
+        {/* ── 快速操作区域（3 个快捷入口卡片） ──
+             提供最常用的 3 个功能的快捷入口：
+             1. 快速编写 → /stories/:storyId/chat
+             2. 查看角色 → /stories/:storyId/characters
+             3. 查看场景 → /stories/:storyId/locations
+             卡片可点击（card-interactive），点击直接跳转。 */}
         <div 
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6"
           style={{ animation: 'slideUp 0.5s var(--ease-out) 0.3s forwards', opacity: 0 }}
         >
-          {/* 快速编写 */}
+          {/* ── 快速编写 ── */}
           <div 
             className="card card-interactive"
             onClick={() => navigate(`/stories/${storyId}/chat`)}
@@ -752,7 +859,7 @@ export default function StoryDetailPage() {
             </div>
           </div>
 
-          {/* 查看角色 */}
+          {/* ── 查看角色 ── */}
           <div 
             className="card card-interactive"
             onClick={() => navigate(`/stories/${storyId}/characters`)}
@@ -805,7 +912,7 @@ export default function StoryDetailPage() {
             </div>
           </div>
 
-          {/* 查看场景 */}
+          {/* ── 查看场景 ── */}
           <div 
             className="card card-interactive"
             onClick={() => navigate(`/stories/${storyId}/locations`)}

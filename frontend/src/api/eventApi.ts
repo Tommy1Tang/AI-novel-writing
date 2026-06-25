@@ -1,91 +1,111 @@
 /**
- * 事件管理 API 模块
+ * ============================================================
+ *  事件管理 API 模块
+ * ============================================================
  *
- * 封装了故事中事件的 CRUD 操作和状态管理请求。
- * 事件状态流转：pending → active → resolved / abandoned
+ * 【学习目标】
+ * 本文件演示了"状态机"模式实体的 API 封装：
+ * 1. 事件状态流转：pending → active → resolved / abandoned
+ * 2. 条件筛选参数：status 参数透传给后端查询
+ * 3. 专门的状态更新接口：updateStatus（区别于通用的 update）
+ *
+ * 【API 端点对照表】
+ *   GET    /api/stories/:id/events              → 获取事件列表（可选 ?status=）
+ *   GET    /api/stories/:id/events/:eventId     → 获取事件详情
+ *   POST   /api/stories/:id/events              → 创建事件
+ *   PUT    /api/stories/:id/events/:eventId     → 更新事件
+ *   DELETE /api/stories/:id/events/:eventId     → 删除事件
+ *   PUT    /api/stories/:id/events/:eventId/status → 更新事件状态
+ *
+ * 【事件状态机】
+ *   pending（待触发）→ active（进行中）→ resolved（已解决）
+ *                                        → abandoned（已放弃）
+ *
+ * 【与时间系统的关系】
+ *   事件的 trigger_total_days 字段关联到故事日历，
+ *   当时间推进到指定天数时，后端自动将事件从 pending 转为 active。
  */
 
 import api from './index';
 
-/** 故事事件的接口定义，对应后端 Event 模型 */
+/** 故事事件接口，对应后端 Event 模型 */
 export interface StoryEvent {
-  id: string;                    // 事件唯一标识
-  story_id: string;              // 所属故事 ID
-  name: string;                  // 事件名称
-  description: string | null;     // 事件描述
-  event_type: string;             // 事件类型分类
-  status: 'pending' | 'active' | 'resolved' | 'abandoned';  // 事件生命周期状态
-  trigger_time: string | null;    // 计划触发时间（自由文本描述）
-  trigger_total_days: number | null;  // 计划触发总天数（与日历对齐的精确触发点）
-  created_at: string;             // 创建时间
-  updated_at: string;             // 最后更新时间
+  id: string;
+  story_id: string;
+  name: string;
+  description: string | null;
+  event_type: string;
+  status: 'pending' | 'active' | 'resolved' | 'abandoned';
+  trigger_time: string | null;
+  trigger_total_days: number | null;
+  created_at: string;
+  updated_at: string;
 }
 
 /** 事件列表响应接口 */
 export interface EventListResponse {
-  items: StoryEvent[];  // 事件列表
-  total: number;         // 事件总数
+  items: StoryEvent[];
+  total: number;
 }
 
-/** 创建事件时的请求体接口 */
+/** 创建事件的请求体 */
 export interface CreateEventPayload {
-  name: string;               // 事件名称（必填）
-  description?: string;       // 事件描述（可选）
-  event_type?: string;        // 事件类型（可选）
-  trigger_time?: string;      // 触发时间（可选）
+  name: string;
+  description?: string;
+  event_type?: string;
+  trigger_time?: string;
 }
 
-/** 事件 API 方法集合 */
+/**
+ * 事件 API 方法集合
+ *
+ * 链式调用风格：api.get<T>(url).then(r => r.data)
+ * T 是泛型参数，约束 axios 响应数据的类型。
+ * r => r.data 从 Axios 响应对象中解出 JSON 体。
+ */
 export const eventApi = {
   /**
-   * 获取事件列表，支持按状态筛选
-   * @param storyId 故事 ID
-   * @param status 按状态筛选（pending/active/resolved/abandoned），可选
+   * 获取事件列表
+   * @param status 可选，按状态筛选（pending/active/resolved/abandoned）
    */
   list: (storyId: string, status?: string) =>
-    api.get<EventListResponse>(`/stories/${storyId}/events`, {
-      params: status ? { status } : undefined,
-    }).then((r) => r.data),
+    api
+      .get<EventListResponse>(`/stories/${storyId}/events`, {
+        params: status ? { status } : undefined,
+      })
+      .then((r) => r.data),
 
-  /**
-   * 获取单个事件的详细信息
-   * @param storyId 故事 ID
-   * @param eventId 事件 ID
-   */
   get: (storyId: string, eventId: string) =>
-    api.get<StoryEvent>(`/stories/${storyId}/events/${eventId}`).then((r) => r.data),
+    api
+      .get<StoryEvent>(`/stories/${storyId}/events/${eventId}`)
+      .then((r) => r.data),
 
-  /**
-   * 创建新事件
-   * @param storyId 故事 ID
-   * @param data 事件创建数据
-   */
   create: (storyId: string, data: CreateEventPayload) =>
-    api.post<StoryEvent>(`/stories/${storyId}/events`, data).then((r) => r.data),
+    api
+      .post<StoryEvent>(`/stories/${storyId}/events`, data)
+      .then((r) => r.data),
 
-  /**
-   * 更新事件信息（部分更新）
-   * @param storyId 故事 ID
-   * @param eventId 事件 ID
-   * @param data 需要更新的字段
-   */
   update: (storyId: string, eventId: string, data: Partial<StoryEvent>) =>
-    api.put<StoryEvent>(`/stories/${storyId}/events/${eventId}`, data).then((r) => r.data),
+    api
+      .put<StoryEvent>(`/stories/${storyId}/events/${eventId}`, data)
+      .then((r) => r.data),
 
-  /**
-   * 删除事件
-   * @param storyId 故事 ID
-   * @param eventId 事件 ID
-   */
   delete: (storyId: string, eventId: string) =>
     api.delete(`/stories/${storyId}/events/${eventId}`).then((r) => r.data),
 
   /**
    * 更新事件状态（状态机流转）
-   * @param storyId 故事 ID
-   * @param eventId 事件 ID
-   * @param status 目标状态（pending/active/resolved/abandoned）
+   *
+   * 专门的状态更新接口，和通用的 update 方法不同，
+   * 这个接口只修改 status 字段，由后端校验状态转换是否合法。
+   *
+   * @param status 目标状态：pending | active | resolved | abandoned
    */
   updateStatus: (storyId: string, eventId: string, status: string) =>
-    api.put<StoryEvent>(`/stories/${storyId}/events/${eventId}/status`, { status }).then((r) => r.data),
+    api
+      .put<StoryEvent>(
+        `/stories/${storyId}/events/${eventId}/status`,
+        { status }
+      )
+      .then((r) => r.data),
 };

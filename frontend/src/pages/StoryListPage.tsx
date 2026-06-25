@@ -1,8 +1,32 @@
 /**
  * 故事列表页面
  *
+ * ═══════════════════════════════════════════════
  * 这是应用的首页，展示所有故事的列表。
- * 用户可以在此页面创建新故事、进入故事详情、删除故事。
+ * 用户第一次打开应用时首先看到此页面。
+ *
+ * ### 页面职责
+ *
+ * 1. 展示所有故事（卡片网格布局，含统计信息）
+ * 2. 创建新故事（弹窗表单，成功后自动跳转到详情页）
+ * 3. 删除故事（确认弹窗防止误操作）
+ * 4. 进入故事详情页（点击卡片或编辑按钮）
+ * 5. 进入系统设置页（配置 LLM API 等）
+ *
+ * ### 状态管理
+ *
+ * - useStoryStore（Zustand）
+ *   - stories[]:     故事列表数组
+ *   - loading:       数据加载中标记
+ *   - fetchStories(): 从 API 获取所有故事
+ *   - createStory():  调用 API 创建新故事
+ *   - deleteStory():  调用 API 删除故事
+ *
+ * ### 条件渲染的三种状态
+ *
+ * 1. loading === true        → 显示加载动画
+ * 2. stories.length === 0    → 显示空状态引导（含「创建第一个故事」按钮）
+ * 3. 有数据                  → 渲染故事卡片网格
  *
  * 功能：
  * - 展示故事列表（卡片布局）
@@ -18,8 +42,20 @@
  * - 微交互动画，提升用户体验
  */
 
+// ── React Hooks ──
+// useEffect: 组件挂载时获取故事列表数据
+// useState:  管理弹窗显隐、表单输入、创建状态
 import { useEffect, useState } from 'react';
+// ── React Router ──
+// useNavigate: 编程式导航（创建成功后跳转、点击故事进入详情等）
 import { useNavigate } from 'react-router-dom';
+// ── Zustand Store ──
+// useStoryStore: 故事 CRUD 操作
+//   stories:       故事列表（从 API 获取）
+//   loading:       加载状态
+//   fetchStories:  获取所有故事
+//   createStory:   创建新故事（返回新创建的故事对象）
+//   deleteStory:   删除指定故事
 import { useStoryStore } from '../stores/storyStore';
 
 /**
@@ -28,17 +64,27 @@ import { useStoryStore } from '../stores/storyStore';
  * 故事列表页面的主组件。
  */
 export default function StoryListPage() {
+  // ── 导航 ──
   const navigate = useNavigate();
-  // 从 Zustand store 获取状态和方法
+
+  // ── Zustand Store ──
+  // 解构 useStoryStore，获取故事数据和 CRUD 方法
   const { stories, loading, fetchStories, createStory, deleteStory } = useStoryStore();
 
-  // 创建弹窗相关状态
+  // ── 本地状态 ──
+  // createModalOpen: 控制创建弹窗的显隐
+  // newName:         新建故事的名称（表单输入）
+  // newDesc:         新建故事的描述（表单输入，可选）
+  // creating:        防止重复提交的锁标记
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
 
-  // 页面加载时获取故事列表
+  // ── useEffect：页面加载时获取故事列表 ──
+  // 空依赖数组意味着只在组件挂载时执行一次。
+  // fetchStories 放在依赖数组中是为了满足 React 的 exhaustive-deps 规则。
+  // 注意：fetchStories 是从 Zustand store 解构的引用，稳定不变。
   useEffect(() => {
     fetchStories();
   }, [fetchStories]);
@@ -46,7 +92,13 @@ export default function StoryListPage() {
   /**
    * 处理创建故事
    *
-   * 验证表单后调用 API 创建故事，成功后跳转到故事详情页。
+   * 流程：
+   * 1. 验证表单（故事名称不能为空）
+   * 2. 调用 API 创建故事（setCreating 防止重复提交）
+   * 3. 成功后关闭弹窗、重置表单、自动跳转到新故事详情页
+   * 4. 失败时在控制台输出错误
+   *
+   * 注意：createStory 是异步方法，返回新创建的故事对象（含 id）。
    */
   const handleCreate = async () => {
     if (!newName.trim()) {
@@ -70,7 +122,9 @@ export default function StoryListPage() {
   /**
    * 处理删除故事
    *
-   * 弹出确认对话框，确认后删除故事。
+   * 弹出浏览器原生确认对话框，确认后调用 API 删除。
+   * 使用 window.confirm 是一种轻量级的确认方式，
+   * 也可以替换为 Ant Design 的 Modal.confirm 获取更好的 UI 体验。
    *
    * @param id - 故事 ID
    * @param name - 故事名称（用于确认提示）
@@ -85,9 +139,27 @@ export default function StoryListPage() {
     }
   };
 
+  // ═════════════════════════════════════════════════════════
+  // 渲染（JSX）
+  // 整体结构：
+  // ┌──────────────────────────────────────────────┐
+  // │  顶部导航栏                                   │
+  // │  ├── Logo + 标题 「AI 故事编写引擎」           │
+  // │  └── 操作按钮「系统设置」「创建故事」           │
+  // ├──────────────────────────────────────────────┤
+  // │  主内容区（三种状态之一）                       │
+  // │  ├── 加载中 → 全屏居中 spinner                 │
+  // │  ├── 空状态 → 引导创建第一个故事               │
+  // │  └── 故事卡片网格 → 列表展示                  │
+  // ├──────────────────────────────────────────────┤
+  // │  创建故事弹窗（Modal）                         │
+  // └──────────────────────────────────────────────┘
+  // ═════════════════════════════════════════════════════════
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--color-bg-secondary)' }}>
-      {/* 页面头部 */}
+      {/* ── 页面顶部导航栏 ──
+           sticky 定位：滚动时固定在顶部
+           backdrop-blur：毛玻璃效果 */}
       <header 
         className="sticky top-0 z-10 backdrop-blur-md"
         style={{ 
@@ -98,7 +170,8 @@ export default function StoryListPage() {
       >
         <div className="max-w-6xl mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
-            {/* Logo 和标题 */}
+            {/* ── Logo 和标题 ──
+                 左侧：应用图标 + 名称 + 标语 */}
             <div className="flex items-center gap-4">
               <div 
                 className="w-10 h-10 rounded-xl flex items-center justify-center"
@@ -140,7 +213,9 @@ export default function StoryListPage() {
               </div>
             </div>
 
-            {/* 操作按钮 */}
+            {/* ── 操作按钮（右侧） ──
+                 「系统设置」：跳转到 LLM API 配置页
+                 「创建故事」：打开创建弹窗 */}
             <div className="flex items-center gap-3">
               <button
                 onClick={() => navigate('/settings')}
@@ -201,15 +276,21 @@ export default function StoryListPage() {
         </div>
       </header>
 
-      {/* 主内容区 */}
+      {/* ── 主内容区 ──
+           三种条件渲染状态（互斥）：
+           1. loading 为 true → 加载动画
+           2. stories 为空数组 → 空状态引导
+           3. 有数据 → 故事卡片网格 */}
       <main className="max-w-6xl mx-auto px-6 py-8">
-        {/* 加载状态 */}
+        {/* ── 状态 1：加载中 ── */}
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <div className="spinner-lg"></div>
           </div>
         ) : stories.length === 0 ? (
-          /* 空状态 */
+          /* ── 状态 2：空状态（首次使用引导） ──
+               当用户没有任何故事时显示，引导创建第一个故事。
+               包含 App 图标、鼓励文案、醒目的创建按钮。 */}
           <div className="empty-state" style={{ padding: 'var(--space-16) var(--space-6)' }}>
             <div 
               className="empty-state-icon"
@@ -285,7 +366,14 @@ export default function StoryListPage() {
             </button>
           </div>
         ) : (
-          /* 故事列表 */
+          /* ── 状态 3：故事卡片网格列表 ──
+               CSS Grid 布局：小屏 1 列，中屏 2 列，大屏 3 列
+               每个卡片包含：
+               - 故事名称 + 描述（文字截断）
+               - 统计信息（章节数、角色数、场景数）
+               - 操作按钮（编辑、删除）
+               卡片可点击（card-interactive），整张卡片点击进入详情。
+               按钮使用 e.stopPropagation() 防止冒泡触发卡片点击。 */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {stories.map((story, index) => (
               <div
@@ -298,7 +386,7 @@ export default function StoryListPage() {
                 }}
                 onClick={() => navigate(`/stories/${story.id}`)}
               >
-                {/* 卡片头部 */}
+                {/* 卡片头部：名称 + 描述 */}
                 <div className="card-header" style={{ marginBottom: 'var(--space-4)' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h3 
@@ -329,7 +417,7 @@ export default function StoryListPage() {
                   </div>
                 </div>
 
-                {/* 统计信息 */}
+                {/* 统计信息：章节 / 角色 / 场景数量 */}
                 <div 
                   className="flex items-center gap-4"
                   style={{ 
@@ -413,11 +501,11 @@ export default function StoryListPage() {
                   </div>
                 </div>
 
-                {/* 操作按钮 */}
+                {/* 卡片操作按钮：编辑 / 删除 */}
                 <div className="flex items-center justify-between">
                   <button
                     onClick={(e) => {
-                      e.stopPropagation();
+                      e.stopPropagation(); // 阻止冒泡，避免触发卡片点击
                       navigate(`/stories/${story.id}`);
                     }}
                     className="btn btn-ghost btn-sm"
@@ -445,7 +533,7 @@ export default function StoryListPage() {
                   </button>
                   <button
                     onClick={(e) => {
-                      e.stopPropagation();
+                      e.stopPropagation(); // 阻止冒泡
                       handleDelete(story.id, story.name);
                     }}
                     className="btn btn-ghost btn-sm"
@@ -478,7 +566,13 @@ export default function StoryListPage() {
         )}
       </main>
 
-      {/* 创建故事弹窗 */}
+      {/* ── 创建故事弹窗（Modal） ──
+           点击遮罩层（modal-overlay）关闭弹窗。
+           弹窗内容点击时阻止冒泡（e.stopPropagation）。
+           表单包含：
+           - 故事名称（必填，支持 Enter 键提交）
+           - 故事简介（选填，textarea）
+           底部操作：取消 / 创建 */}
       {createModalOpen && (
         <div className="modal-overlay" onClick={() => setCreateModalOpen(false)}>
           <div 

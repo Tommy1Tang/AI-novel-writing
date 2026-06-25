@@ -1,8 +1,33 @@
 /**
  * 角色列表页面
  *
+ * ═══════════════════════════════════════════════
  * 展示故事中所有角色的列表，支持创建、删除和批量导入角色。
- * 使用卡片网格布局展示角色信息，包含类型标签和描述预览。
+ * 使用卡片网格布局，每个卡片包含角色头像、名称、类型标签和描述预览。
+ *
+ * ### 功能
+ *
+ * 1. 角色卡片列表（支持按类型视觉区分：主角 / NPC）
+ * 2. 创建新角色（弹窗表单，选择类型）
+ * 3. 删除角色（确认对话框）
+ * 4. 快速导入（粘贴 JSON 数据）
+ * 5. 批量导入（上传文件）
+ *
+ * ### 数据流
+ *
+ * 组件挂载 → useEffect → fetchStory(storyId) + fetchCharacters(storyId)
+ *     ↓
+ * characters[] → 卡片网格渲染
+ *     ↓
+ * 用户操作 → createCharacter / deleteCharacter / importCharacters
+ *     ↓
+ * 自动刷新列表（fetchCharacters）
+ *
+ * ### 条件渲染的三种状态
+ *
+ * 1. loading === true          → 加载动画
+ * 2. characters.length === 0   → 空状态引导
+ * 3. 有数据                    → 角色卡片网格
  *
  * 设计特点：
  * - 使用新的设计系统，统一视觉风格
@@ -11,37 +36,61 @@
  * - 微交互动画，提升用户体验
  */
 
+// ── React Hooks ──
 import { useEffect, useState } from 'react';
+// ── React Router ──
 import { useParams, useNavigate } from 'react-router-dom';
+// ── Zustand Store ──
+// useCharacterStore: 角色列表和 CRUD 操作
 import { useCharacterStore } from '../stores/characterStore';
+// useStoryStore: 故事信息（用于展示当前故事名称）
 import { useStoryStore } from '../stores/storyStore';
+// ── 子组件 ──
+// ImportDropdown: 导入功能的下拉菜单（快速导入 + 批量导入）
 import ImportDropdown from '../components/ImportDropdown';
+// ── 导入提示模板 ──
+// 用于「快速导入」功能，指导用户如何输入 JSON 格式数据
 import { CHARACTER_IMPORT_PROMPT } from '../prompts/importPrompts';
 
+// ── 常量：角色类型选项（用于创建表单的 select） ──
 const CHARACTER_TYPE_OPTIONS = [
   { label: '主角', value: 'protagonist' },
   { label: 'NPC', value: 'npc' },
 ];
 
+// ── 常量：类型 → 颜色映射 ──
+// 用于卡片中角色头像的颜色
 const TYPE_COLOR_MAP: Record<string, string> = {
   protagonist: 'var(--color-primary)',
   npc: 'var(--color-gray-500)',
 };
 
+// ── 常量：类型 → 背景色映射 ──
 const TYPE_BG_MAP: Record<string, string> = {
   protagonist: 'var(--color-primary-50)',
   npc: 'var(--color-gray-100)',
 };
 
+// ── 常量：类型 → 中文标签映射 ──
 const TYPE_LABEL_MAP: Record<string, string> = {
   protagonist: '主角',
   npc: 'NPC',
 };
 
 export default function CharacterListPage() {
+  // ── URL 路由参数 ──
+  // 从 /stories/:storyId/characters 中提取 storyId
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
 
+  // ── Zustand Store ──
+  // useCharacterStore: 角色 CRUD
+  //   characters:       角色列表
+  //   loading:          数据加载中
+  //   fetchCharacters:  从 API 获取角色列表
+  //   createCharacter:  创建新角色
+  //   deleteCharacter:  删除角色
+  //   importCharacters: 批量导入角色（支持 JSON 数据和文件）
   const {
     characters,
     loading,
@@ -50,15 +99,23 @@ export default function CharacterListPage() {
     deleteCharacter,
     importCharacters,
   } = useCharacterStore();
+  // useStoryStore: 获取故事名称用于标题显示
   const { currentStory, fetchStory } = useStoryStore();
 
-  // ── 创建表单状态 ──
+  // ── 本地状态 ──
+  // createModalOpen: 控制创建弹窗显隐
+  // newName:         新建角色名称
+  // newType:         新建角色类型（默认主角）
+  // newDesc:         新建角色描述（可选）
+  // creating:        防止重复提交
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<string>('protagonist');
   const [newDesc, setNewDesc] = useState('');
   const [creating, setCreating] = useState(false);
 
+  // ── useEffect：初始化加载 ──
+  // 组件挂载时并行加载故事信息和角色列表
   useEffect(() => {
     if (storyId) {
       fetchStory(storyId);
@@ -67,6 +124,7 @@ export default function CharacterListPage() {
   }, [storyId, fetchStory, fetchCharacters]);
 
   // ── 创建角色 ──
+  // 调用 API 创建后关闭弹窗、重置表单
   const handleCreate = async () => {
     if (!newName.trim()) {
       return;
@@ -87,6 +145,8 @@ export default function CharacterListPage() {
     }
   };
 
+  // ── 重置创建表单 ──
+  // 将表单状态恢复为默认值
   const resetForm = () => {
     setNewName('');
     setNewType('protagonist');
@@ -94,6 +154,7 @@ export default function CharacterListPage() {
   };
 
   // ── 删除角色 ──
+  // 使用 window.confirm 二次确认，防止误操作
   const handleDelete = async (characterId: string, name: string) => {
     if (window.confirm(`确定要删除角色「${name}」吗？此操作不可恢复。`)) {
       try {
@@ -104,28 +165,47 @@ export default function CharacterListPage() {
     }
   };
 
-  // ── 快速导入 ──
+  // ── 快速导入（粘贴 JSON 数据） ──
+  // ImportDropdown 组件调用此回调，传入解析后的数据对象
   const handleQuickImport = async (data: any) => {
     if (!storyId) return;
     const result = await importCharacters(storyId, data);
     console.log(`导入完成：成功 ${result.imported} 个，错误 ${result.errors?.length || 0} 个`);
-    fetchCharacters(storyId);
+    fetchCharacters(storyId); // 刷新列表
   };
 
-  // ── 批量导入 ──
+  // ── 批量导入（上传文件） ──
+  // ImportDropdown 组件调用此回调，传入 File 对象
   const handleBatchImport = async (file: File) => {
     if (!storyId) return;
     const result = await importCharacters(storyId, file);
     console.log(`导入完成：成功 ${result.imported} 个，错误 ${result.errors?.length || 0} 个`);
-    fetchCharacters(storyId);
+    fetchCharacters(storyId); // 刷新列表
   };
 
+  // ═════════════════════════════════════════════════════════
+  // 渲染（JSX）
+  // 整体结构：
+  // ┌──────────────────────────────────────────────┐
+  // │  顶部导航栏（返回 + 角色管理标题 + 故事名称）   │
+  // ├──────────────────────────────────────────────┤
+  // │  主内容区                                     │
+  // │  ├── 操作栏（总数统计 + 导入下拉 + 创建按钮）   │
+  // │  ├── 加载中 → 居中 spinner                    │
+  // │  ├── 空状态 → 引导创建第一个角色                │
+  // │  └── 角色卡片网格（头像 + 名称 + 描述 + 操作）  │
+  // ├──────────────────────────────────────────────┤
+  // │  创建角色弹窗                                  │
+  // └──────────────────────────────────────────────┘
+  // ═════════════════════════════════════════════════════════
   return (
     <div 
       className="min-h-screen"
       style={{ backgroundColor: 'var(--color-bg-secondary)' }}
     >
-      {/* ── 顶部栏 ── */}
+      {/* ── 顶部导航栏 ──
+           左：返回按钮（跳转回故事详情页）
+           中：角色管理标题 + 当前故事名称 */}
       <header 
         className="sticky top-0 z-10 backdrop-blur-md"
         style={{ 
@@ -210,7 +290,9 @@ export default function CharacterListPage() {
 
       {/* ── 主内容区 ── */}
       <div className="max-w-6xl mx-auto px-6 py-6">
-        {/* ── 操作栏 ── */}
+        {/* ── 操作栏 ──
+             左：角色总数统计
+             右：导入下拉菜单 + 创建角色按钮 */}
         <div 
           className="flex items-center justify-between mb-6"
           style={{ animation: 'slideUp 0.5s var(--ease-out)' }}
@@ -224,6 +306,7 @@ export default function CharacterListPage() {
             共 {characters.length} 个角色
           </span>
           <div className="flex items-center gap-2">
+            {/* ImportDropdown：支持快速粘贴导入和文件批量导入 */}
             <ImportDropdown
               entityName="角色"
               onQuickImport={handleQuickImport}
@@ -258,12 +341,15 @@ export default function CharacterListPage() {
           </div>
         </div>
 
-        {/* ── 角色卡片列表 ── */}
+        {/* ── 三种条件渲染状态 ── */}
+
+        {/* 状态 1：加载中 */}
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <div className="spinner-lg"></div>
           </div>
         ) : characters.length === 0 ? (
+          /* 状态 2：空状态（首次使用引导） */
           <div 
             className="empty-state"
             style={{ padding: 'var(--space-16) var(--space-6)' }}
@@ -342,6 +428,9 @@ export default function CharacterListPage() {
             </button>
           </div>
         ) : (
+          /* 状态 3：角色卡片网格
+             每个卡片包含：头像、名称、类型标签、描述（最多 2 行）、操作按钮
+             卡片可点击进入详情页，按钮使用 e.stopPropagation() 防冒泡 */
           <div 
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
             style={{ animation: 'slideUp 0.5s var(--ease-out) 0.1s forwards', opacity: 0 }}
@@ -358,7 +447,7 @@ export default function CharacterListPage() {
                 onClick={() => navigate(`/stories/${storyId}/characters/${character.id}`)}
               >
                 <div className="flex items-start gap-3">
-                  {/* 角色头像 */}
+                  {/* ── 角色头像（圆形图标区，颜色按角色类型区分） ── */}
                   <div 
                     className="flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center"
                     style={{ 
@@ -381,7 +470,7 @@ export default function CharacterListPage() {
                     </svg>
                   </div>
 
-                  {/* 角色信息 */}
+                  {/* ── 角色信息（名称 + 类型标签 + 描述） ── */}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="flex items-center gap-2 mb-1">
                       <h3 
@@ -398,6 +487,7 @@ export default function CharacterListPage() {
                       >
                         {character.name}
                       </h3>
+                      {/* 角色类型标签（主角高亮 / NPC 灰色） */}
                       <span 
                         className="tag"
                         style={{ 
@@ -410,6 +500,7 @@ export default function CharacterListPage() {
                         {TYPE_LABEL_MAP[character.character_type] || character.character_type}
                       </span>
                     </div>
+                    {/* 描述文字最多显示 2 行，超长截断加省略号 */}
                     <p 
                       style={{ 
                         fontSize: 'var(--text-sm)',
@@ -426,7 +517,7 @@ export default function CharacterListPage() {
                   </div>
                 </div>
 
-                {/* 操作按钮 */}
+                {/* ── 操作按钮（查看详情 / 删除） ── */}
                 <div 
                   className="flex items-center justify-end gap-2 mt-4"
                   style={{ 
@@ -436,7 +527,7 @@ export default function CharacterListPage() {
                 >
                   <button
                     onClick={(e) => {
-                      e.stopPropagation();
+                      e.stopPropagation(); // 阻止冒泡触发卡片点击
                       navigate(`/stories/${storyId}/characters/${character.id}`);
                     }}
                     className="btn btn-ghost btn-sm"
@@ -470,7 +561,7 @@ export default function CharacterListPage() {
                   </button>
                   <button
                     onClick={(e) => {
-                      e.stopPropagation();
+                      e.stopPropagation(); // 阻止冒泡
                       handleDelete(character.id, character.name);
                     }}
                     className="btn btn-ghost btn-sm"
@@ -503,7 +594,10 @@ export default function CharacterListPage() {
         )}
       </div>
 
-      {/* ── 创建角色弹窗 ── */}
+      {/* ── 创建角色弹窗 ──
+           点击遮罩关闭弹窗，弹窗内容点击阻止冒泡。
+           表单包含：名称（必填）、类型（select）、描述（选填）
+           支持 Enter 键快速提交 */}
       {createModalOpen && (
         <div className="modal-overlay" onClick={() => setCreateModalOpen(false)}>
           <div 

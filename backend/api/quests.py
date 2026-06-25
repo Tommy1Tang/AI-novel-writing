@@ -32,12 +32,14 @@ from modules.common.utils import generate_id
 router = APIRouter()
 
 # ---------------------------------------------------------------------------
-# 任务状态流转规则定义
+# 任务状态流转规则定义（状态机）
 # 每个状态严格定义了可转换的下一个状态：
 #   locked    → ready（前置条件满足后解锁）
 #   ready     → active（开始执行）
 #   active    → completed（成功达成）或 failed（失败）
 # 终态（completed/failed）不可再转换。
+#
+# 与 events.py、foreshadows.py 的状态机设计保持一致的风格。
 # ---------------------------------------------------------------------------
 VALID_STATUS_TRANSITIONS = {
     "locked": ["ready"],
@@ -65,6 +67,7 @@ def _quest_to_dict(quest: Quest) -> dict:
             - prerequisite_quests: 前置任务 ID 列表（JSON 反序列化）
             - prerequisite_events: 前置事件 ID 列表（JSON 反序列化）
             - start_time / deadline: 开始和截止时间
+            - start_total_days: 用于时间触发的精确天数
             - related_location_id: 关联场景 ID
             - related_characters: 关联角色 ID 列表（JSON 反序列化）
             - rewards: 任务奖励列表（JSON 反序列化）
@@ -76,7 +79,7 @@ def _quest_to_dict(quest: Quest) -> dict:
         "description": quest.description,
         "type": quest.type,
         "status": quest.status,
-        # JSON 数组字段：前置任务/事件 ID 列表
+        # JSON 数组字段：前置任务/事件 ID 列表（反序列化）
         "prerequisite_quests": json.loads(quest.prerequisite_quests) if quest.prerequisite_quests else [],
         "prerequisite_events": json.loads(quest.prerequisite_events) if quest.prerequisite_events else [],
         "start_time": quest.start_time,
@@ -95,6 +98,7 @@ async def create_quest(story_id: str, data: dict):
 
     新任务默认状态为 "locked"（锁定状态），
     需满足前置条件后通过 /{quest_id}/status 推进到 ready。
+    如果设置了 start_total_days，时间推进到对应天数时任务会自动解锁。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
@@ -120,7 +124,7 @@ async def create_quest(story_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
-        # 构造 Quest ORM 对象
+        # 构造 Quest ORM 对象，所有 JSON 字段需先序列化
         quest = Quest(
             id=data.get("id", generate_id()),
             story_id=story_id,
@@ -165,15 +169,19 @@ async def list_quests(story_id: str, status: Optional[str] = None):
 
     Returns:
         list[dict]: 任务信息字典列表
+
+    设计要点：
+        - 状态筛选通过可选查询参数实现
+        - 按创建时间正序使最早创建的任务排在前面
     """
     session = get_session(story_id)
     try:
-        # 构建基础查询，筛选属于当前故事的任务
+        # 步骤 1：构建基础查询
         query = session.query(Quest).filter(Quest.story_id == story_id)
-        # 若传入了 status 参数，追加状态过滤
+        # 步骤 2：按状态筛选（可选）
         if status:
             query = query.filter(Quest.status == status)
-        # 按创建时间正序排列
+        # 步骤 3：按创建时间正序排列
         quests = query.order_by(Quest.created_at).all()
 
         return [_quest_to_dict(q) for q in quests]
@@ -201,7 +209,7 @@ async def get_quest(story_id: str, quest_id: str):
     """
     session = get_session(story_id)
     try:
-        # 联合主键查询
+        # 联合主键查询：story_id + id 双重校验
         quest = session.query(Quest).filter(
             Quest.id == quest_id,
             Quest.story_id == story_id
@@ -238,7 +246,7 @@ async def update_quest(story_id: str, quest_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
-        # 查找目标任务
+        # 步骤 1：查找目标任务
         quest = session.query(Quest).filter(
             Quest.id == quest_id,
             Quest.story_id == story_id
@@ -247,14 +255,14 @@ async def update_quest(story_id: str, quest_id: str, data: dict):
         if not quest:
             raise HTTPException(status_code=404, detail="Quest not found")
 
-        # 部分更新：仅修改请求体中存在的字段
+        # 步骤 2：部分更新
         if "name" in data:
             quest.name = data["name"]
         if "description" in data:
             quest.description = data["description"]
         if "type" in data:
             quest.type = data["type"]
-        # JSON 数组字段处理
+        # JSON 数组字段需先序列化
         if "prerequisite_quests" in data:
             quest.prerequisite_quests = json.dumps(data["prerequisite_quests"], ensure_ascii=False)
         if "prerequisite_events" in data:
@@ -306,7 +314,7 @@ async def delete_quest(story_id: str, quest_id: str):
     """
     session = get_session(story_id)
     try:
-        # 查找目标任务
+        # 步骤 1：查找目标任务
         quest = session.query(Quest).filter(
             Quest.id == quest_id,
             Quest.story_id == story_id
@@ -315,7 +323,7 @@ async def delete_quest(story_id: str, quest_id: str):
         if not quest:
             raise HTTPException(status_code=404, detail="Quest not found")
 
-        # 执行物理删除
+        # 步骤 2：物理删除
         session.delete(quest)
         session.commit()
 
@@ -349,10 +357,15 @@ async def update_quest_status(story_id: str, quest_id: str, data: dict):
     Raises:
         HTTPException 400: 缺少 status 字段或状态转换非法
         HTTPException 404: 任务不存在
+
+    设计要点：
+        - 三段式校验：存在性 → 参数合法性 → 状态转换合法性
+        - 状态机字典定义了唯一的流转规则
+        - 与其他状态机 API（events/foreshadows）保持设计一致
     """
     session = get_session(story_id)
     try:
-        # 1. 查找目标任务，确保存在
+        # 步骤 1：查找目标任务，确保存在
         quest = session.query(Quest).filter(
             Quest.id == quest_id,
             Quest.story_id == story_id
@@ -361,12 +374,12 @@ async def update_quest_status(story_id: str, quest_id: str, data: dict):
         if not quest:
             raise HTTPException(status_code=404, detail="Quest not found")
 
-        # 2. 验证请求中是否提供了新状态
+        # 步骤 2：验证请求中是否提供了新状态
         new_status = data.get("status")
         if not new_status:
             raise HTTPException(status_code=400, detail="status is required")
 
-        # 3. 检查状态转换是否合法（依据 VALID_STATUS_TRANSITIONS 规则）
+        # 步骤 3：检查状态转换是否合法
         current_status = quest.status
         allowed_transitions = VALID_STATUS_TRANSITIONS.get(current_status, [])
 
@@ -376,7 +389,7 @@ async def update_quest_status(story_id: str, quest_id: str, data: dict):
                 detail=f"Invalid status transition: {current_status} -> {new_status}. Allowed: {allowed_transitions}"
             )
 
-        # 4. 执行状态更新并持久化
+        # 步骤 4：执行状态更新并持久化
         quest.status = new_status
         session.commit()
         session.refresh(quest)

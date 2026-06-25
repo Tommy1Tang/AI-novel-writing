@@ -1,111 +1,148 @@
 /**
- * AI 故事编写对话 API 模块
+ * ============================================================
+ *  AI 故事编写对话 API 模块
+ * ============================================================
  *
- * 提供故事章节的 AI 编写对话功能：
- * - chatStream:   通过 SSE 流式获取 AI 生成的章节内容
- * - chatConfirm:  确认保存 AI 生成的内容并提取结构化信息
- * - chatRegenerate: 重新生成上一次的 AI 回复
+ * 【学习目标】
+ * 本文件演示了 SSE（Server-Sent Events）流式请求的完整实现：
+ * 1. 使用原生 fetch() 而非 Axios 来处理流式响应
+ * 2. AbortController 实现请求取消
+ * 3. ReadableStream 逐块读取服务端推送数据
+ * 4. 回调函数模式（onChunk/onDone/onError）处理异步流
  *
- * 流式传输使用原生的 fetch + ReadableStream，
- * 支持 AbortController 取消正在进行的生成。
+ * 【为什么 chatStream 用 fetch 而不是 Axios】
+ * Axios 的设计适合"一次性"的请求-响应模式，
+ * 而 SSE 需要持续读取流式数据（逐行解析），
+ * fetch 的 ReadableStream API 更适合这种场景。
+ *
+ * 【SSE 协议说明】
+ * SSE（Server-Sent Events）是服务端向客户端推送数据的协议：
+ *   data: {"type": "content", "content": "第一章..."}
+ *   data: {"type": "tool_call", "name": "get_character", ...}
+ *   data: {"type": "done", "conversation_id": "xxx", "chapter_id": "yyy"}
+ *
+ * 每行以 "data: " 开头，后面是 JSON 数据，
+ * 用空行（\n\n）分隔不同的事件。
+ *
+ * 【数据流】
+ *   聊天页面 (sendMessage)
+ *     │  chatStream(storyId, message, onChunk, onDone, onError)
+ *     ▼
+ *   fetch('/api/stories/:id/chat', { method: 'POST', body: {...} })
+ *     │  response.body.getReader() → ReadableStream
+ *     │  循环读取 → 解析 SSE 行 → onChunk 回调
+ *     ▼
+ *   后端 FastAPI（流式章节生成）
+ *     │  LLM 逐 token 生成 → SSE 逐行推送
+ *     │  生成完成 → 推送 done 事件
+ *
+ * 【AbortController 的作用】
+ * 用户在生成过程中可以点击"停止"按钮，
+ * controller.abort() 会终止底层的 fetch 请求，
+ * 服务端收到中断信号后停止 LLM 生成。
  */
 
 import api from './index';
 
-/** 对话消息接口 */
+/** 对话消息类型 */
 export interface ChatMessage {
-  role: 'user' | 'assistant';   // 消息发送方：用户或 AI
-  content: string;                // 消息文本内容
-  timestamp: string;              // 消息发送时间
-  id?: string;                    // 消息唯一标识（可选）
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  id?: string;
 }
 
-/** AI 从章节内容中自动提取的结构化信息 */
+/** AI 从章节中自动提取的结构化信息 */
 export interface ExtractedInfo {
-  characters: Array<{ name: string; description: string }>;  // 提取的新角色
-  locations: Array<{ name: string; description: string }>;   // 提取的新场景
-  items: Array<{ name: string; description: string }>;       // 提取的新物品
+  characters: Array<{ name: string; description: string }>;
+  locations: Array<{ name: string; description: string }>;
+  items: Array<{ name: string; description: string }>;
 }
 
-/** 确认保存章节后的响应接口 */
+/** 确认保存章节的响应 */
 export interface ChatConfirmResponse {
-  success: boolean;                // 是否保存成功
-  extracted_info: ExtractedInfo;   // 从章节中提取的新实体信息
-  message?: string;                // 附加消息（如提取结果说明）
+  success: boolean;
+  extracted_info: ExtractedInfo;
+  message?: string;
 }
 
-/** 重新生成章节的响应接口 */
+/** 重新生成章节的响应 */
 export interface ChatRegenerateResponse {
-  success: boolean;                // 是否成功开始重新生成
-  content?: string;                // 新生成的内容（如已就绪）
-  message?: string;                // 附加消息
+  success: boolean;
+  content?: string;
+  message?: string;
 }
 
 /**
- * 通过 SSE（Server-Sent Events）流式发送 AI 编写指令，逐块接收生成的章节内容。
+ * ============================================================
+ *  chatStream —— SSE 流式 AI 对话
+ * ============================================================
  *
- * 使用 fetch API 发送 POST 请求，通过 ReadableStream 读取服务端流式响应。
- * 支持通过返回的 AbortController 取消正在进行的生成操作。
+ * 这是前端最复杂的 API 方法，需要理解以下几个关键点：
  *
- * SSE 数据格式约定：
- *   data: {"content": "文本片段..."}  → 内容块
- *   data: {"done": true}              → 生成完成标识
- *   data: [DONE]                      → 流结束标识（兼容格式）
+ * 1. fetch 的 signal 参数
+ *    传入 AbortController.signal，调用 controller.abort() 即可取消请求。
+ *
+ * 2. response.body.getReader()
+ *    获取可读流的读取器，通过 reader.read() 逐块获取数据。
+ *
+ * 3. 缓冲区（buffer）机制
+ *    因为 SSE 数据可能在任何位置被截断，需要用缓冲区拼接不完整的行。
+ *    每次读取后按 \n 分割，最后一行可能是半截数据，保留到下次处理。
+ *
+ * 4. SSE 行格式
+ *    有效行以 "data: " 开头，截掉前缀后就是 JSON 字符串。
+ *   "[DONE]" 是特殊标记，表示流结束。
  *
  * @param storyId 故事 ID
  * @param message 用户的编写指令
- * @param onChunk 收到每个文本块时的回调函数
- * @param onDone  全部内容接收完成时的回调函数
- * @param onError 发生错误时的回调函数（AbortError 会被忽略）
- * @returns AbortController 实例，调用 controller.abort() 可取消生成
+ * @param onChunk 收到文本片段的回调（用于实时显示）
+ * @param onDone 生成完成的回调（返回会话 ID 和章节 ID）
+ * @param onError 出错的回调
+ * @returns AbortController（供调用方取消请求）
  */
 export function chatStream(
   storyId: string,
   message: string,
   onChunk: (text: string) => void,
   onDone: (conversationId?: string, chapterId?: string) => void,
-  onError: (error: Error) => void,
+  onError: (error: Error) => void
 ): AbortController {
   const controller = new AbortController();
 
-  // 发起流式 POST 请求
   fetch(`/api/stories/${storyId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message }),
-    signal: controller.signal,  // 支持取消
+    signal: controller.signal,
   })
     .then(async (response) => {
-      // 检查响应状态
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      // 获取响应体的 ReadableStream
       const reader = response.body?.getReader();
       if (!reader) {
         throw new Error('Response body is not readable');
       }
 
       const decoder = new TextDecoder();
-      let buffer = '';  // 用于存储不完整的行数据
+      let buffer = '';
 
-      // 逐块读取流数据
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        // 解码当前块并追加到缓冲区
+        // 将新收到的字节解码后追加到缓冲区
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        buffer = lines.pop() || '';  // 保留可能不完整的最后一行
+        buffer = lines.pop() || ''; // 保留不完整的最后一行
 
-        // 解析 SSE 数据行
         for (const line of lines) {
           const trimmed = line.trim();
           if (trimmed.startsWith('data: ')) {
-            const jsonStr = trimmed.slice(6);  // 去掉 'data: ' 前缀
-            // 处理流结束标记
+            const jsonStr = trimmed.slice(6);
+            // 兼容 [DONE] 标记
             if (jsonStr === '[DONE]') {
               onDone();
               return;
@@ -113,24 +150,23 @@ export function chatStream(
             try {
               const data = JSON.parse(jsonStr);
               if (data.type === 'content' && data.content) {
-                onChunk(data.content);  // 分发内容块
+                onChunk(data.content);
               }
               if (data.type === 'done') {
                 onDone(data.conversation_id, data.chapter_id);
                 return;
               }
             } catch {
-              // 跳过格式异常的 JSON 行，保证流不中断
+              // JSON 解析失败的行直接跳过（如非标准输出）
             }
           }
         }
       }
 
-      // 正常流结束
+      // 流自然结束
       onDone();
     })
     .catch((error) => {
-      // AbortError 是用户主动取消，不视为错误
       if (error.name !== 'AbortError') {
         onError(error);
       }
@@ -140,42 +176,54 @@ export function chatStream(
 }
 
 /**
- * 确认并保存 AI 生成的章节内容。
+ * ============================================================
+ *  chatConfirm —— 确认保存章节
+ * ============================================================
  *
- * 调用后端接口将生成的章节内容持久化存储，同时触发 AI 自动提取
- * 新出现的角色、场景、物品等结构化信息。
+ * 用户阅读生成的章节后点击"确认保存"按钮：
+ * 1. 将章节内容持久化到数据库
+ * 2. 触发 AI 自动提取新角色/场景/物品
+ * 3. 返回提取的结构化信息供用户确认
  *
  * @param storyId 故事 ID
- * @param content 章节内容
- * @returns 保存结果及提取的结构化信息
+ * @param content 章节的完整文本内容
+ * @returns 保存结果 + 提取的结构化信息
  */
 export async function chatConfirm(
   storyId: string,
-  content: string,
+  content: string
 ): Promise<ChatConfirmResponse> {
   const response = await api.post<ChatConfirmResponse>(
     `/stories/${storyId}/chat/confirm`,
-    { content: content, confirm_characters: true, confirm_locations: true, confirm_items: true },
+    {
+      content: content,
+      confirm_characters: true,
+      confirm_locations: true,
+      confirm_items: true,
+    }
   );
   return response.data;
 }
 
 /**
- * 重新生成上一次的 AI 回复内容。
+ * ============================================================
+ *  chatRegenerate —— 重新生成章节
+ * ============================================================
  *
- * 当对 AI 生成的章节不满意时调用，AI 会基于相同的上下文重新生成。
+ * 当用户对生成的章节内容不满意时，
+ * 调用此接口让 AI 基于相同的上下文重新生成。
  *
  * @param storyId 故事 ID
- * @param conversationId 对话 ID
+ * @param conversationId 对话会话 ID
  * @returns 重新生成的结果
  */
 export async function chatRegenerate(
   storyId: string,
-  conversationId: string,
+  conversationId: string
 ): Promise<ChatRegenerateResponse> {
   const response = await api.post<ChatRegenerateResponse>(
     `/stories/${storyId}/chat/regenerate`,
-    { conversation_id: conversationId },
+    { conversation_id: conversationId }
   );
   return response.data;
 }

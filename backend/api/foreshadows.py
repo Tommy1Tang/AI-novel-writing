@@ -30,10 +30,11 @@ from modules.common.utils import generate_id
 router = APIRouter()
 
 # ---------------------------------------------------------------------------
-# 伏笔状态转换规则定义
+# 伏笔状态转换规则定义（状态机）
 # 状态机严格按线性顺序流转，不允许跳过中间状态：
 #   pending → ready → activated
 # activated 为终态，无后续可转换状态。
+# 与 events.py 的 VALID_STATUS_TRANSITIONS 设计思路一致。
 # ---------------------------------------------------------------------------
 STATUS_TRANSITIONS = {
     "pending": ["ready"],      # pending → ready：条件成熟
@@ -70,9 +71,10 @@ def _serialize_foreshadow(f: Foreshadow) -> dict:
         "chapter_created": f.chapter_created,
         "content": f.content,
         "status": f.status,
-        # activation_conditions 在数据库中是 JSON 字符串，返回时反序列化为 dict
+        # activation_conditions 在数据库中是 JSON 字符串，反序列化为 dict
         "activation_conditions": json.loads(f.activation_conditions) if f.activation_conditions else None,
         "activation_chapter": f.activation_chapter,
+        # related_characters 和 related_locations 在数据库中是 JSON 字符串，反序列化为 list
         "related_characters": json.loads(f.related_characters) if f.related_characters else [],
         "related_locations": json.loads(f.related_locations) if f.related_locations else [],
         "result_quest_id": f.result_quest_id,
@@ -97,15 +99,20 @@ async def list_foreshadows(story_id: str, status: Optional[str] = Query(None, de
 
     Returns:
         list[dict]: 伏笔信息字典列表，每个元素由 _serialize_foreshadow 序列化
+
+    设计要点：
+        - Query 参数使用 FastAPI 的 Query 类做详细描述
+        - 筛选按需追加到 query chain，无需多重 if-else
+        - session 在 finally 中确保关闭
     """
     session = get_session(story_id)
     try:
-        # 构建基础查询，筛选属于当前故事的伏笔
+        # 步骤 1：构建基础查询，筛选属于当前故事的伏笔
         query = session.query(Foreshadow).filter(Foreshadow.story_id == story_id)
-        # 若传入了 status 参数，追加状态过滤条件
+        # 步骤 2：若传入了 status 参数，追加状态过滤
         if status:
             query = query.filter(Foreshadow.status == status)
-        # 按创建时间倒序排列
+        # 步骤 3：按创建时间倒序排列
         foreshadows = query.order_by(Foreshadow.created_at.desc()).all()
 
         return [_serialize_foreshadow(f) for f in foreshadows]
@@ -133,7 +140,7 @@ async def get_foreshadow(story_id: str, foreshadow_id: str):
     """
     session = get_session(story_id)
     try:
-        # 联合主键查询
+        # 联合主键查询：story_id + id 双重校验
         foreshadow = session.query(Foreshadow).filter(
             Foreshadow.id == foreshadow_id,
             Foreshadow.story_id == story_id
@@ -170,21 +177,25 @@ async def create_foreshadow(story_id: str, data: dict):
 
     Raises:
         HTTPException 400: content 为空或数据库写入异常
+
+    设计要点：
+        - 前置校验：先检查 content 再操作数据库
+        - status 默认 "pending"（新伏笔待激活）
     """
-    # content 为必填字段
+    # 前置校验：content 为必填字段
     if not data.get("content"):
         raise HTTPException(status_code=400, detail="content is required")
 
     session = get_session(story_id)
     try:
-        # 构造 Foreshadow ORM 对象，默认初始状态为 "pending"
+        # 构造 Foreshadow ORM 对象，status 默认 "pending"
         foreshadow = Foreshadow(
             id=generate_id(),
             story_id=story_id,
             chapter_created=data.get("chapter_created"),
             content=data["content"],
             status="pending",  # 新伏笔默认待激活状态
-            # JSON 字段需要先序列化再存入数据库
+            # JSON 字段需序列化后入库
             activation_conditions=json.dumps(data.get("activation_conditions"), ensure_ascii=False) if data.get("activation_conditions") else None,
             related_characters=json.dumps(data.get("related_characters", []), ensure_ascii=False),
             related_locations=json.dumps(data.get("related_locations", []), ensure_ascii=False)
@@ -211,7 +222,7 @@ async def update_foreshadow(story_id: str, foreshadow_id: str, data: dict):
     仅修改请求体中显式提供的字段，未传字段保持不变。
     支持更新 content、chapter_created、activation_conditions、
     related_characters、related_locations、result_quest_id、result_event_id。
-    注意：status 字段不在此处更新，应使用 /activate 端点。
+    注意：status 字段不在此处更新，应使用 /{foreshadow_id}/activate 端点。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
@@ -227,7 +238,7 @@ async def update_foreshadow(story_id: str, foreshadow_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
-        # 查找目标伏笔
+        # 步骤 1：查找目标伏笔
         foreshadow = session.query(Foreshadow).filter(
             Foreshadow.id == foreshadow_id,
             Foreshadow.story_id == story_id
@@ -236,7 +247,7 @@ async def update_foreshadow(story_id: str, foreshadow_id: str, data: dict):
         if not foreshadow:
             raise HTTPException(status_code=404, detail="Foreshadow not found")
 
-        # 部分更新：仅修改请求体中存在的字段
+        # 步骤 2：部分更新
         if "content" in data:
             foreshadow.content = data["content"]
         if "chapter_created" in data:
@@ -271,7 +282,7 @@ async def delete_foreshadow(story_id: str, foreshadow_id: str):
     从数据库中物理删除指定的伏笔。
 
     注意：此操作不可逆，数据会从 story.db 中永久移除。
-    如需标记伏笔为已完成，请使用 /activate 端点推进状态至 activated。
+    如需标记伏笔为已完成，请使用 /{foreshadow_id}/activate 端点推进状态至 activated。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
@@ -286,7 +297,7 @@ async def delete_foreshadow(story_id: str, foreshadow_id: str):
     """
     session = get_session(story_id)
     try:
-        # 查找目标伏笔
+        # 步骤 1：查找目标伏笔
         foreshadow = session.query(Foreshadow).filter(
             Foreshadow.id == foreshadow_id,
             Foreshadow.story_id == story_id
@@ -295,7 +306,7 @@ async def delete_foreshadow(story_id: str, foreshadow_id: str):
         if not foreshadow:
             raise HTTPException(status_code=404, detail="Foreshadow not found")
 
-        # 执行物理删除
+        # 步骤 2：物理删除
         session.delete(foreshadow)
         session.commit()
 
@@ -314,10 +325,11 @@ async def activate_foreshadow(story_id: str, foreshadow_id: str, data: dict = {}
     """
     将伏笔状态沿状态机推进一个阶段。
 
-    状态流转规则：pending → ready → activated（不可逆）
+    状态流转规则：pending → ready → activated（线性不可逆）
     - pending 状态的伏笔调用后变为 ready（条件成熟）
     - ready 状态的伏笔调用后变为 activated（已回收揭示）
     - activated 是终态，再次调用会返回 400 错误
+
     当推进到 activated 时，可传入 activation_chapter 记录回收章节号。
 
     Args:
@@ -332,10 +344,15 @@ async def activate_foreshadow(story_id: str, foreshadow_id: str, data: dict = {}
     Raises:
         HTTPException 404: 伏笔不存在
         HTTPException 400: 已在终态无法继续推进，或数据库异常
+
+    设计要点：
+        - 与 events.py 的状态更新不同，本接口自动推导下一个状态
+        - 从 STATUS_TRANSITIONS 查询当前状态的允许后继
+        - activated 时记录回收章节号用于叙事分析
     """
     session = get_session(story_id)
     try:
-        # 查找目标伏笔
+        # 步骤 1：查找目标伏笔
         foreshadow = session.query(Foreshadow).filter(
             Foreshadow.id == foreshadow_id,
             Foreshadow.story_id == story_id
@@ -344,22 +361,22 @@ async def activate_foreshadow(story_id: str, foreshadow_id: str, data: dict = {}
         if not foreshadow:
             raise HTTPException(status_code=404, detail="Foreshadow not found")
 
-        # 查询当前状态允许的下一个状态
+        # 步骤 2：查询当前状态允许的下一个状态
         current_status = foreshadow.status
         allowed_next = STATUS_TRANSITIONS.get(current_status, [])
 
-        # 无允许的下一个状态（即 activated），说明已是终态
+        # 步骤 3：无允许的下一个状态（即已是 activated 终态）
         if not allowed_next:
             raise HTTPException(
                 status_code=400,
                 detail=f"Foreshadow is already '{current_status}', cannot activate further"
             )
 
-        # 取第一个（也是唯一一个）允许的下一个状态
+        # 步骤 4：取第一个（也是唯一一个）允许的下一个状态
         next_status = allowed_next[0]
         foreshadow.status = next_status
 
-        # 如果推进到终态 activated，记录回收章节号
+        # 步骤 5：如果推进到终态 activated，记录回收章节号
         if next_status == "activated":
             foreshadow.activation_chapter = data.get("activation_chapter")
 

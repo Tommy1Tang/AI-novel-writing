@@ -1,7 +1,19 @@
 """
-场景管理 API
+场景管理 API (Location Management API)
 
 本模块提供场景的 CRUD 操作、特征值管理、树形结构构建和批量导入功能。
+场景是故事中角色活动的空间载体，支持层级结构（如 世界 → 国家 → 城市 → 建筑）。
+
+场景属性：
+- name: 场景名称
+- type: 场景类型（如 village, city, forest, building）
+- parent_id: 父场景 ID，用于构建层级树
+- open_hours: 开放时段配置（JSON 格式）
+- features: 特征值列表（EAV 模式）
+
+场景层级规则：
+- 通过 parent_id 构建父子关系
+- 父场景删除时，子场景的 parent_id 自动置空（变为顶级场景）
 
 API 端点：
 - POST   /                       创建场景
@@ -9,11 +21,14 @@ API 端点：
 - GET    /{location_id}          获取场景详情（含特征值）
 - PUT    /{location_id}          更新场景信息
 - DELETE /{location_id}          删除场景（子场景的 parent_id 会置空）
-- PUT    /{location_id}/features 更新场景特征值
+- PUT    /{location_id}/features 更新场景特征值（全量替换）
 - GET    /{location_id}/features 获取场景特征值
 - POST   /import                 批量导入场景
 
-场景支持层级结构，通过 parent_id 构建父子关系。
+关键设计模式：
+- _build_tree 递归构建树种，避免 N+1 查询
+- 删除时级联处理：特征值 + 子场景 parent_id
+- import 使用 import_entities_with_features 公共工具处理特征
 """
 
 from fastapi import APIRouter, HTTPException
@@ -29,13 +44,16 @@ router = APIRouter()
 
 def _format_location(loc):
     """
-    格式化场景数据为字典
+    将 Location ORM 对象序列化为前端可用的 JSON 字典。
+
+    open_hours 字段在数据库中存为 JSON 字符串，
+    返回时需反序列化为 Python 对象。
 
     Args:
         loc: Location 数据库对象
 
     Returns:
-        场景信息字典
+        dict: 场景信息字典
     """
     return {
         "id": loc.id,
@@ -52,22 +70,30 @@ def _format_location(loc):
 
 def _build_tree(locations, parent_id=None):
     """
-    递归构建场景树形结构
+    递归构建场景的树形结构。
 
-    将扁平的场景列表转换为嵌套的树形结构，每个节点包含 children 字段。
+    将扁平的场景列表通过 parent_id 转换为嵌套树形结构。
+    使用递归算法，每个节点包含 children 字段（空列表表示叶子节点）。
+
+    算法思路：
+    1. 遍历所有场景
+    2. 找到 parent_id == 当前层参数 的场景
+    3. 递归调用自身构建子树
+    4. 返回当前层的树节点列表
 
     Args:
-        locations: 所有场景的扁平列表
+        locations: 所有场景的扁平列表（Location ORM 对象列表）
         parent_id: 当前层级的父场景 ID（None 表示顶级）
 
     Returns:
-        树形结构的场景列表
+        list[dict]: 树形结构的场景列表，每个节点含 children 字段
     """
     tree = []
     for loc in locations:
         if loc.parent_id == parent_id:
             node = _format_location(loc)
-            node["children"] = _build_tree(locations, loc.id)  # 递归构建子树
+            # 递归构建该节点的子节点
+            node["children"] = _build_tree(locations, loc.id)
             tree.append(node)
     return tree
 
@@ -75,23 +101,29 @@ def _build_tree(locations, parent_id=None):
 @router.post("/")
 async def create_location(story_id: str, data: dict):
     """
-    创建场景
+    创建新的场景。
+
+    支持指定父场景（parent_id）构建层级结构。
+    如果指定了 parent_id，会先校验父场景是否存在。
 
     Args:
-        story_id: 故事 ID
-        data: 场景数据，包含：
-            - name (str): 场景名称（必填）
-            - parent_id (str): 父场景 ID（可选）
-            - description (str): 场景描述
-            - type (str): 场景类型
-            - open_hours (dict): 开放时间
+        story_id: 故事 ID（路径参数）
+        data: 场景数据（请求体 JSON）：
+            - name (str, required): 场景名称（必填）
+            - parent_id (str, optional): 父场景 ID
+            - description (str, optional): 场景描述
+            - type (str, optional): 场景类型
+            - open_hours (dict, optional): 开放时段配置
 
     Returns:
-        创建的场景信息
+        dict: 创建成功的场景信息
+
+    Raises:
+        HTTPException 400: 父场景不存在
     """
     session = get_session(story_id)
     try:
-        # 校验 parent_id 是否存在
+        # 前置校验：检查 parent_id 是否有效
         parent_id = data.get("parent_id")
         if parent_id:
             parent = session.query(Location).filter(
@@ -127,24 +159,30 @@ async def create_location(story_id: str, data: dict):
 @router.get("/")
 async def list_locations(story_id: str, tree: bool = False):
     """
-    获取场景列表
+    获取故事的所有场景列表。
+
+    支持扁平列表和树形结构两种返回格式。
+    树形结构通过 parent_id 递归构建，适用于场景层级选择器。
 
     Args:
-        story_id: 故事 ID
-        tree: 是否返回树形结构，默认 false 返回扁平列表
+        story_id: 故事 ID（路径参数）
+        tree: 是否返回树形结构（查询参数，默认 false）
 
     Returns:
-        场景列表（扁平或树形）
+        list[dict]: 场景列表。tree=True 时返回嵌套树形结构。
     """
     session = get_session(story_id)
     try:
+        # 查询所有场景，按名称排序
         locations = session.query(Location).filter(
             Location.story_id == story_id
         ).order_by(Location.name).all()
 
         if tree:
+            # 递归构建树形结构
             return _build_tree(locations)
 
+        # 扁平列表
         return [_format_location(loc) for loc in locations]
     finally:
         session.close()
@@ -153,17 +191,24 @@ async def list_locations(story_id: str, tree: bool = False):
 @router.get("/{location_id}")
 async def get_location(story_id: str, location_id: str):
     """
-    获取场景详情（包含特征值）
+    获取指定场景的详细信息，包含特征值列表。
+
+    特征值通过 EntityFeature 表关联查询，
+    entity_type="location" 确定是场景的特征。
 
     Args:
-        story_id: 故事 ID
-        location_id: 场景 ID
+        story_id: 故事 ID（路径参数）
+        location_id: 场景 ID（路径参数）
 
     Returns:
-        场景详细信息，包含 features 字段
+        dict: 场景详细信息，包含 features 字段（特征值列表）
+
+    Raises:
+        HTTPException 404: 场景不存在
     """
     session = get_session(story_id)
     try:
+        # 步骤 1：查询场景基本信息
         location = session.query(Location).filter(
             Location.id == location_id,
             Location.story_id == story_id
@@ -172,13 +217,14 @@ async def get_location(story_id: str, location_id: str):
         if not location:
             raise HTTPException(status_code=404, detail="Location not found")
 
-        # 获取特征值
+        # 步骤 2：查询该场景的特征值
         features = session.query(EntityFeature).filter(
             EntityFeature.entity_type == "location",
             EntityFeature.entity_id == location_id,
             EntityFeature.story_id == story_id
         ).all()
 
+        # 步骤 3：组合结果
         result = _format_location(location)
         result["features"] = [
             {
@@ -199,18 +245,26 @@ async def get_location(story_id: str, location_id: str):
 @router.put("/{location_id}")
 async def update_location(story_id: str, location_id: str, data: dict):
     """
-    更新场景信息
+    更新场景信息（部分更新/PATCH 语义）。
+
+    支持更新名称、父场景、描述、类型和开放时段。
+    更新 parent_id 时会校验循环引用（不能设置自己为父场景）。
 
     Args:
-        story_id: 故事 ID
-        location_id: 场景 ID
-        data: 更新数据
+        story_id: 故事 ID（路径参数）
+        location_id: 场景 ID（路径参数）
+        data: 更新数据（请求体 JSON）
 
     Returns:
-        更新后的场景信息
+        dict: 更新后的场景信息
+
+    Raises:
+        HTTPException 404: 场景不存在
+        HTTPException 400: parent_id 无效或循环引用
     """
     session = get_session(story_id)
     try:
+        # 步骤 1：查找目标场景
         location = session.query(Location).filter(
             Location.id == location_id,
             Location.story_id == story_id
@@ -219,7 +273,7 @@ async def update_location(story_id: str, location_id: str, data: dict):
         if not location:
             raise HTTPException(status_code=404, detail="Location not found")
 
-        # 校验 parent_id（不能设置自己为父场景）
+        # 步骤 2：校验 parent_id（防止循环引用）
         parent_id = data.get("parent_id")
         if parent_id:
             if parent_id == location_id:
@@ -231,7 +285,7 @@ async def update_location(story_id: str, location_id: str, data: dict):
             if not parent:
                 raise HTTPException(status_code=400, detail="Parent location not found")
 
-        # 更新字段
+        # 步骤 3：更新字段
         if "name" in data:
             location.name = data["name"]
         if "parent_id" in data:
@@ -259,21 +313,28 @@ async def update_location(story_id: str, location_id: str, data: dict):
 @router.delete("/{location_id}")
 async def delete_location(story_id: str, location_id: str):
     """
-    删除场景
+    从数据库中物理删除指定的场景。
 
-    删除时会：
-    1. 删除场景关联的特征值
-    2. 将子场景的 parent_id 设为 None（变为顶级场景）
+    级联操作：
+    1. 删除该场景关联的所有特征值
+    2. 将该场景的子场景的 parent_id 设为 None（升为顶级场景）
+    3. 删除场景本身
+
+    注意：子场景不会一起被删除，只是断开父子关系。
 
     Args:
-        story_id: 故事 ID
-        location_id: 场景 ID
+        story_id: 故事 ID（路径参数）
+        location_id: 场景 ID（路径参数）
 
     Returns:
-        {"success": true, "message": "Location deleted"}
+        dict: 删除确认信息 {"success": True, "message": "Location deleted"}
+
+    Raises:
+        HTTPException 404: 场景不存在
     """
     session = get_session(story_id)
     try:
+        # 步骤 1：查找目标场景
         location = session.query(Location).filter(
             Location.id == location_id,
             Location.story_id == story_id
@@ -282,19 +343,20 @@ async def delete_location(story_id: str, location_id: str):
         if not location:
             raise HTTPException(status_code=404, detail="Location not found")
 
-        # 删除关联的特征值
+        # 步骤 2：删除该场景关联的特征值
         session.query(EntityFeature).filter(
             EntityFeature.entity_type == "location",
             EntityFeature.entity_id == location_id,
             EntityFeature.story_id == story_id
         ).delete()
 
-        # 将子场景的 parent_id 设为 None
+        # 步骤 3：将子场景的 parent_id 置空（升为顶级）
         session.query(Location).filter(
             Location.parent_id == location_id,
             Location.story_id == story_id
         ).update({"parent_id": None})
 
+        # 步骤 4：删除场景本身
         session.delete(location)
         session.commit()
 
@@ -311,15 +373,24 @@ async def delete_location(story_id: str, location_id: str):
 @router.put("/{location_id}/features")
 async def update_location_features(story_id: str, location_id: str, data: dict):
     """
-    更新场景特征值（全量替换）
+    全量替换场景的特征值。
+
+    操作步骤（原子操作）：
+    1. 校验场景存在
+    2. 删除该场景的所有旧特征值
+    3. 根据请求中的数据创建新的特征值
 
     Args:
-        story_id: 故事 ID
-        location_id: 场景 ID
-        data: {"features": [{"feature_path": "...", "feature_value": ...}]}
+        story_id: 故事 ID（路径参数）
+        location_id: 场景 ID（路径参数）
+        data: 特征值数据（请求体 JSON）：
+            {"features": [{"feature_path": "...", "feature_value": ...}]}
 
     Returns:
-        更新后的特征值列表
+        dict: 更新确认信息和新的特征值列表
+
+    Raises:
+        HTTPException 404: 场景不存在
     """
     session = get_session(story_id)
     try:
@@ -378,14 +449,17 @@ async def update_location_features(story_id: str, location_id: str, data: dict):
 @router.get("/{location_id}/features")
 async def get_location_features(story_id: str, location_id: str):
     """
-    获取场景特征值
+    获取指定场景的特征值列表。
 
     Args:
-        story_id: 故事 ID
-        location_id: 场景 ID
+        story_id: 故事 ID（路径参数）
+        location_id: 场景 ID（路径参数）
 
     Returns:
-        特征值列表
+        list[dict]: 特征值列表，每个元素包含 id、feature_path、feature_value
+
+    Raises:
+        HTTPException 404: 场景不存在
     """
     session = get_session(story_id)
     try:
@@ -419,14 +493,20 @@ async def get_location_features(story_id: str, location_id: str):
 @router.post("/import")
 async def import_locations(story_id: str, data: dict):
     """
-    批量导入场景
+    批量导入场景（含特征值）。
 
-    支持 JSON 格式批量导入场景，每个场景可以附带嵌套特征组。
-    特征组和特征会自动创建。
+    使用 import_entities_with_features 公共工具处理：
+    1. 创建场景记录
+    2. 自动创建关联的特征定义和特征值
+    3. 支持嵌套特征组格式
+
+    导入时校验 parent_id 的有效性：
+    - 引用已有场景 ID 必须有效
+    - 本次导入中创建的场景也可以作为父场景
 
     Args:
-        story_id: 故事 ID
-        data: 导入数据，格式：
+        story_id: 故事 ID（路径参数）
+        data: 导入数据（请求体 JSON）：
             {
                 "locations": [
                     {
@@ -434,21 +514,15 @@ async def import_locations(story_id: str, data: dict):
                         "description": "村庄描述",
                         "type": "village",
                         "feature_groups": {
-                            "地理信息": {
-                                "位置": "东域",
-                                "气候": "温带"
-                            },
-                            "建筑": {
-                                "数量": 100,
-                                "类型": "民居"
-                            }
+                            "地理信息": {"位置": "东域", "气候": "温带"},
+                            "建筑": {"数量": 100, "类型": "民居"}
                         }
                     }
                 ]
             }
 
     Returns:
-        {"success": bool, "imported": int, "errors": [...]}
+        dict: 导入结果 {"success": bool, "imported": int, "errors": [...]}
     """
     from modules.common.import_utils import import_entities_with_features
     
@@ -460,7 +534,7 @@ async def import_locations(story_id: str, data: dict):
         ).all()
         valid_parent_ids = {loc.id for loc in existing_locations}
         
-        # 记录本次导入中创建的 ID
+        # 记录本次导入中创建的 ID（支持同一个导入中的引用）
         created_ids = set()
         
         def create_location(**kwargs):

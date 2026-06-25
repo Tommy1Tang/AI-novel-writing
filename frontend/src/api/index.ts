@@ -1,112 +1,164 @@
 /**
- * API 封装模块
+ * ============================================================
+ *  API 统一入口模块
+ * ============================================================
  *
- * 本模块封装了与后端 API 的所有 HTTP 请求，提供统一的接口。
- * 使用 axios 作为 HTTP 客户端。
+ * 【学习目标】
+ * 本文件是整个前端的 API 层入口，核心功能：
+ * 1. 创建并配置 Axios 实例，所有 API 请求共用该实例
+ * 2. 定义故事（Story）和设置（Settings）的基础 API
+ * 3. 导出 Axios 实例供其他 API 模块复用
  *
- * 导出内容：
- * - Story: 故事数据接口类型
- * - StoryListResponse: 故事列表响应类型
- * - storyApi: 故事相关 API 方法
- * - settingsApi: 系统设置相关 API 方法
- * - api: axios 实例（供其他模块直接使用）
+ * 【Axios 配置说明】
+ * - baseURL: '/api' —— 通过 Vite 的 proxy 配置将 /api 前缀的请求转发到后端
+ *   开发时，Vite 将 /api/stories/ → http://127.0.0.1:11259/api/stories/
+ * - headers: 'Content-Type: application/json' —— 统一使用 JSON 格式通信
+ *
+ * 【API 模块架构】
+ *   api/index.ts（本文件） ← 各 API 模块从这里导入 api 实例
+ *     ├── api/characterApi.ts
+ *     ├── api/chatApi.ts
+ *     ├── api/chapterApi.ts
+ *     ├── api/eventApi.ts
+ *     ├── api/featureApi.ts
+ *     ├── api/foreshadowApi.ts
+ *     ├── api/itemApi.ts
+ *     ├── api/locationApi.ts（注：该文件有自己的独立 axios 实例）
+ *     ├── api/questApi.ts
+ *     └── api/timeApi.ts
+ *          │
+ *          ▼  HTTP 请求
+ *       FastAPI 后端 → SQLite 数据库
+ *
+ * 【Zustand Store 与 API 的关系】
+ *   各 Store 通过导入 API 模块的方法发送 HTTP 请求：
+ *   Page → Store.method() → API function() → Axios → Backend
+ *
+ *   例：useStoryStore.fetchStories()
+ *       → storyApi.list()
+ *       → api.get('/stories/')
+ *       → 后端响应
+ *       → set({ stories: data.items })
  */
 
 import axios from 'axios';
 
 /**
- * axios 实例
+ * ============================================================
+ *  Axios 实例创建
+ * ============================================================
+ * axios.create(config) 创建一个自定义配置的 Axios 实例。
+ * 所有使用这个实例发出的请求都会自动带上 baseURL 前缀。
  *
- * 基础配置：
- * - baseURL: '/api'（通过 Vite 代理转发到后端）
- * - headers: JSON 格式
+ * 优势：
+ * - 统一配置 baseURL，请求时只需写路径（如 '/stories/'）
+ * - 统一请求头，无需每个请求重复设置
+ * - 便于添加拦截器（interceptor）做统一错误处理/鉴权
  */
 const api = axios.create({
   baseURL: '/api',
   headers: { 'Content-Type': 'application/json' },
 });
 
+// ═══════════════════════════════════════════════════════════════
+//  类型定义
+// ═══════════════════════════════════════════════════════════════
+
 /**
  * 故事数据接口
  *
- * 对应后端 Story 模型的响应格式。
+ * 对应后端 FastAPI 的 Story 模型。
+ * 注意这里的字段名使用 snake_case，和后端保持一致。
+ * Axios 的 .data 就是后端返回的 JSON 对象。
  */
 export interface Story {
-  id: string;              // 故事 ID
-  name: string;            // 故事名称
-  description: string | null;  // 故事简介
-  status: string;          // 状态（active/archived）
-  created_at: string;      // 创建时间
-  updated_at: string;      // 更新时间
-  chapter_count: number;   // 章节数量
-  character_count: number; // 角色数量
-  location_count: number;  // 场景数量
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  chapter_count: number;
+  character_count: number;
+  location_count: number;
 }
 
 /**
  * 故事列表响应接口
  *
- * 包含分页信息和故事数组。
+ * 后端 GET /api/stories/ 的响应格式。
+ * items 是故事数组，total 是总数。
  */
 export interface StoryListResponse {
-  items: Story[];  // 故事列表
-  total: number;   // 总数
+  items: Story[];
+  total: number;
 }
+
+// ═══════════════════════════════════════════════════════════════
+//  故事 API
+// ═══════════════════════════════════════════════════════════════
 
 /**
  * 故事 API 方法集合
  *
  * 封装了故事的 CRUD 操作。
+ *
+ * 语法说明：
+ * api.get<T>(url)  → Axios 的泛型参数 T 约束响应数据类型
+ * .then(r => r.data) → Axios 的 response 对象包含 data/status/headers
+ *                       我们只取 .data（即后端返回的 JSON 体）
+ *
+ * API 端点对照表：
+ *   GET    /api/stories/       → 获取故事列表
+ *   GET    /api/stories/:id    → 获取故事详情
+ *   POST   /api/stories/       → 创建故事
+ *   PUT    /api/stories/:id    → 更新故事
+ *   DELETE /api/stories/:id    → 删除故事
  */
 export const storyApi = {
-  /** 获取故事列表 */
-  list: () => api.get<StoryListResponse>('/stories/').then(r => r.data),
-
-  /** 获取故事详情 */
-  get: (id: string) => api.get<Story>(`/stories/${id}`).then(r => r.data),
-
-  /** 创建故事 */
+  list: () => api.get<StoryListResponse>('/stories/').then((r) => r.data),
+  get: (id: string) =>
+    api.get<Story>(`/stories/${id}`).then((r) => r.data),
   create: (data: { name: string; description?: string }) =>
-    api.post<Story>('/stories/', data).then(r => r.data),
-
-  /** 更新故事 */
+    api.post<Story>('/stories/', data).then((r) => r.data),
   update: (id: string, data: Partial<Story>) =>
-    api.put<Story>(`/stories/${id}`, data).then(r => r.data),
-
-  /** 删除故事 */
+    api.put<Story>(`/stories/${id}`, data).then((r) => r.data),
   delete: (id: string) =>
-    api.delete(`/stories/${id}`).then(r => r.data),
+    api.delete(`/stories/${id}`).then((r) => r.data),
 };
+
+// ═══════════════════════════════════════════════════════════════
+//  系统设置 API
+// ═══════════════════════════════════════════════════════════════
 
 /**
  * 系统设置 API 方法集合
  *
- * 封装了系统设置的读取和修改操作。
+ * 管理 LLM API 提供商、密钥、模型参数、Prompt 模板等系统配置。
+ *
+ * API 端点对照表：
+ *   GET  /api/settings/api     → 获取 API 设置
+ *   PUT  /api/settings/api     → 更新 API 设置
+ *   POST /api/settings/api/test → 测试 API 连接
+ *   GET  /api/settings/prompt   → 获取 Prompt 模板
+ *   PUT  /api/settings/prompt   → 更新 Prompt 模板
+ *   GET  /api/settings/params   → 获取生成参数
+ *   PUT  /api/settings/params   → 更新生成参数
  */
 export const settingsApi = {
-  /** 获取 API 设置（提供商、密钥、地址、模型） */
-  getApiSettings: () => api.get('/settings/api').then(r => r.data),
-
-  /** 更新 API 设置 */
+  getApiSettings: () => api.get('/settings/api').then((r) => r.data),
   updateApiSettings: (data: Record<string, string>) =>
-    api.put('/settings/api', data).then(r => r.data),
-
-  /** 测试 API 连接 */
-  testApiConnection: () => api.post('/settings/api/test').then(r => r.data),
-
-  /** 获取 Prompt 设置 */
-  getPromptSettings: () => api.get('/settings/prompt').then(r => r.data),
-
-  /** 更新 Prompt 设置 */
+    api.put('/settings/api', data).then((r) => r.data),
+  testApiConnection: () =>
+    api.post('/settings/api/test').then((r) => r.data),
+  getPromptSettings: () =>
+    api.get('/settings/prompt').then((r) => r.data),
   updatePromptSettings: (data: Record<string, string>) =>
-    api.put('/settings/prompt', data).then(r => r.data),
-
-  /** 获取生成参数（温度、最大 token 等） */
-  getGenerationParams: () => api.get('/settings/params').then(r => r.data),
-
-  /** 更新生成参数 */
+    api.put('/settings/prompt', data).then((r) => r.data),
+  getGenerationParams: () =>
+    api.get('/settings/params').then((r) => r.data),
   updateGenerationParams: (data: Record<string, number>) =>
-    api.put('/settings/params', data).then(r => r.data),
+    api.put('/settings/params', data).then((r) => r.data),
 };
 
 export default api;

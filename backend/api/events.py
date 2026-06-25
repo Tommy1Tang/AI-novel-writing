@@ -31,8 +31,10 @@ from modules.common.utils import generate_id
 router = APIRouter()
 
 # ---------------------------------------------------------------------------
-# 事件状态流转规则
+# 事件状态流转规则 (State Machine)
 # 定义每个状态允许转换到的下一个状态，严格限制非法状态跳转。
+# 状态机设计确保事件生命周期不可逆：
+#   pending → active → resolved / abandoned
 # 例如：pending 状态下只能转为 active，不能直接跳转到 resolved。
 # ---------------------------------------------------------------------------
 VALID_STATUS_TRANSITIONS = {
@@ -57,6 +59,7 @@ def _serialize_event(event: Event) -> dict:
             - name / description: 事件基本描述
             - type / status: 事件类型和当前生命周期状态
             - trigger_time / trigger_location_id: 触发条件和关联场景
+            - trigger_total_days: 与日历对齐的精确天数触发点
             - trigger_conditions: JSON 反序列化后的触发条件对象
             - visibility: 可见性（public/restricted）
             - related_characters: 关联的角色 ID 列表
@@ -71,10 +74,10 @@ def _serialize_event(event: Event) -> dict:
         "trigger_time": event.trigger_time,
         "trigger_total_days": event.trigger_total_days,
         "trigger_location_id": event.trigger_location_id,
-        # trigger_conditions 字段在数据库中存为 JSON 字符串，返回时反序列化为 dict
+        # trigger_conditions 在数据库中存为 JSON 字符串，反序列化为 dict
         "trigger_conditions": json.loads(event.trigger_conditions) if event.trigger_conditions else None,
         "visibility": event.visibility,
-        # related_characters 字段在数据库中存为 JSON 字符串，返回时反序列化为 list
+        # related_characters 在数据库中存为 JSON 字符串，反序列化为 list
         "related_characters": json.loads(event.related_characters) if event.related_characters else [],
     }
 
@@ -84,8 +87,7 @@ async def list_events(story_id: str, status: Optional[str] = None):
     """
     获取事件列表，支持按状态筛选。
 
-    返回的故事事件列表按创建时间倒序排列，
-    最新的事件排在最前面。
+    返回的事件列表按创建时间倒序排列，最新的事件排在最前面。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
@@ -94,15 +96,20 @@ async def list_events(story_id: str, status: Optional[str] = None):
 
     Returns:
         list[dict]: 事件信息字典列表，每个元素由 _serialize_event 序列化
+
+    设计要点：
+        - 查询参数通过 Optional[str] 声明可选
+        - 筛选条件按需追加到 query chain
+        - session 在 finally 中确保关闭
     """
     session = get_session(story_id)
     try:
-        # 构建基础查询：筛选 belong 到当前故事的事件
+        # 步骤 1：构建基础查询，按 story_id 过滤
         query = session.query(Event).filter(Event.story_id == story_id)
-        # 如果传入了 status 参数，追加状态过滤条件
+        # 步骤 2：如果传入了 status 参数，追加状态过滤
         if status:
             query = query.filter(Event.status == status)
-        # 按创建时间倒序排列，最新的在前面
+        # 步骤 3：按创建时间倒序排列
         events = query.order_by(Event.created_at.desc()).all()
 
         return [_serialize_event(e) for e in events]
@@ -140,18 +147,18 @@ async def create_event(story_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
-        # 构造 Event ORM 对象，默认初始状态为 "pending"
+        # 构造 Event ORM 对象，status 默认 "pending"
         event = Event(
             id=data.get("id", generate_id()),
             story_id=story_id,
             name=data.get("name"),
             description=data.get("description"),
             type=data.get("type"),
-            status="pending",  # 新事件默认状态
+            status="pending",  # 新事件默认待触发状态
             trigger_time=data.get("trigger_time"),
             trigger_total_days=data.get("trigger_total_days"),
             trigger_location_id=data.get("trigger_location_id"),
-            # JSON 字段需要先序列化为字符串再存入数据库
+            # JSON 字段需序列化为字符串再入库
             trigger_conditions=json.dumps(data.get("trigger_conditions"), ensure_ascii=False) if data.get("trigger_conditions") else None,
             visibility=data.get("visibility", "public"),
             related_characters=json.dumps(data.get("related_characters", []), ensure_ascii=False),
@@ -162,7 +169,7 @@ async def create_event(story_id: str, data: dict):
 
         return _serialize_event(event)
     except Exception as e:
-        session.rollback()
+        session.rollback()  # 异常时回滚，保证数据一致性
         raise HTTPException(status_code=400, detail=str(e))
     finally:
         session.close()
@@ -173,7 +180,7 @@ async def get_event(story_id: str, event_id: str):
     """
     获取指定事件的详细信息。
 
-    通过 story_id 和 event_id 联合查询，
+    通过 story_id（所属故事）和 event_id（事件 ID）联合查询，
     确保只能访问当前故事范围内的事件。
 
     Args:
@@ -185,10 +192,14 @@ async def get_event(story_id: str, event_id: str):
 
     Raises:
         HTTPException 404: 事件不存在或不属于当前故事
+
+    设计要点：
+        - 联合主键查询：同时过滤 id 和 story_id
+        - entity not found → HTTPException 404（所有文件一致的标准模式）
     """
     session = get_session(story_id)
     try:
-        # 联合主键查询：确保事件同时匹配 ID 和所属故事
+        # 联合查询：事件 ID + 所属故事
         event = session.query(Event).filter(
             Event.id == event_id,
             Event.story_id == story_id
@@ -210,6 +221,7 @@ async def update_event(story_id: str, event_id: str, data: dict):
     仅更新请求体中存在的字段，未传字段保持不变。
     支持更新 name, description, type, trigger_time,
     trigger_location_id, trigger_conditions, visibility, related_characters。
+    注意：status 字段应使用 /{event_id}/status 端点更新。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
@@ -225,7 +237,7 @@ async def update_event(story_id: str, event_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
-        # 先查找目标事件，确保存在且属于当前故事
+        # 步骤 1：查找目标事件
         event = session.query(Event).filter(
             Event.id == event_id,
             Event.story_id == story_id
@@ -234,7 +246,7 @@ async def update_event(story_id: str, event_id: str, data: dict):
         if not event:
             raise HTTPException(status_code=404, detail="Event not found")
 
-        # 部分更新：只修改请求体中显式提供的字段
+        # 步骤 2：部分更新——只修改请求体中显式提供的字段
         if "name" in data:
             event.name = data["name"]
         if "description" in data:
@@ -248,12 +260,11 @@ async def update_event(story_id: str, event_id: str, data: dict):
         if "trigger_location_id" in data:
             event.trigger_location_id = data["trigger_location_id"]
         if "trigger_conditions" in data:
-            # JSON 字段在入库前需要序列化
+            # JSON 字段需要先序列化再存入数据库
             event.trigger_conditions = json.dumps(data["trigger_conditions"], ensure_ascii=False) if data["trigger_conditions"] else None
         if "visibility" in data:
             event.visibility = data["visibility"]
         if "related_characters" in data:
-            # JSON 数组字段在入库前需要序列化
             event.related_characters = json.dumps(data["related_characters"], ensure_ascii=False)
 
         session.commit()
@@ -275,14 +286,14 @@ async def delete_event(story_id: str, event_id: str):
     从数据库中物理删除指定事件。
 
     注意：此操作不可逆，数据会从 story.db 中永久移除。
-    如需软删除，建议更新事件状态为 "abandoned"。
+    如需标记事件为不再推进，建议使用 /{event_id}/status 更新状态为 "abandoned"。
 
     Args:
         story_id: 所属故事的 ID（路径参数）
         event_id: 目标事件的 ID（路径参数）
 
     Returns:
-        dict: 删除确认信息 {"success": true, "message": "Event deleted"}
+        dict: 删除确认信息 {"success": True, "message": "Event deleted"}
 
     Raises:
         HTTPException 404: 事件不存在
@@ -290,7 +301,7 @@ async def delete_event(story_id: str, event_id: str):
     """
     session = get_session(story_id)
     try:
-        # 查找目标事件
+        # 步骤 1：查找目标事件
         event = session.query(Event).filter(
             Event.id == event_id,
             Event.story_id == story_id
@@ -299,7 +310,7 @@ async def delete_event(story_id: str, event_id: str):
         if not event:
             raise HTTPException(status_code=404, detail="Event not found")
 
-        # 执行物理删除
+        # 步骤 2：物理删除
         session.delete(event)
         session.commit()
 
@@ -316,7 +327,7 @@ async def delete_event(story_id: str, event_id: str):
 @router.put("/{event_id}/status")
 async def update_event_status(story_id: str, event_id: str, data: dict):
     """
-    更新事件的状态（状态机流转）。
+    更新事件的生命周期状态（状态机流转）。
 
     严格按照 VALID_STATUS_TRANSITIONS 定义的状态流转规则推进：
       pending → active → resolved / abandoned
@@ -331,12 +342,16 @@ async def update_event_status(story_id: str, event_id: str, data: dict):
         dict: 更新后的事件信息
 
     Raises:
-        HTTPException 400: 状态转换非法或缺少 status 字段
+        HTTPException 400: 缺少 status 字段或状态转换非法
         HTTPException 404: 事件不存在
+
+    设计要点：
+        - 状态机设计：VALID_STATUS_TRANSITIONS 是唯一的流转规则定义
+        - 先查存在性 → 再校验合法性 → 最后执行更新（三段式模式）
     """
     session = get_session(story_id)
     try:
-        # 1. 查找目标事件，确保存在
+        # 步骤 1：查找目标事件，确保存在且属于当前故事
         event = session.query(Event).filter(
             Event.id == event_id,
             Event.story_id == story_id
@@ -345,12 +360,13 @@ async def update_event_status(story_id: str, event_id: str, data: dict):
         if not event:
             raise HTTPException(status_code=404, detail="Event not found")
 
-        # 2. 验证请求中是否提供了新状态
+        # 步骤 2：校验请求中是否提供了新状态
         new_status = data.get("status")
         if not new_status:
             raise HTTPException(status_code=400, detail="status is required")
 
-        # 3. 检查状态转换是否合法（依据 VALID_STATUS_TRANSITIONS 规则）
+        # 步骤 3：校验状态转换是否合法
+        # 从 VALID_STATUS_TRANSITIONS 中查找当前状态允许的下一个状态
         allowed = VALID_STATUS_TRANSITIONS.get(event.status, [])
         if new_status not in allowed:
             raise HTTPException(
@@ -358,7 +374,7 @@ async def update_event_status(story_id: str, event_id: str, data: dict):
                 detail=f"Cannot transition from '{event.status}' to '{new_status}'. Allowed: {allowed}"
             )
 
-        # 4. 执行状态更新
+        # 步骤 4：执行状态更新并持久化
         event.status = new_status
         session.commit()
         session.refresh(event)

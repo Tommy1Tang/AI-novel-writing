@@ -1,27 +1,91 @@
 """
-故事编写对话 API
+故事编写对话 API — AI 故事编写引擎的核心交互层
+===============================================
 
-本模块实现了 AI 故事编写的核心对话功能，是系统最重要的 API 模块。
+本模块是系统的核心，实现了 AI 故事编写的完整对话流程。
+用户通过与 AI 对话来创作故事内容，AI 可以主动查询角色、
+场景、记忆等数据来保证生成内容的一致性。
 
-核心流程：
-1. 用户发送编写指令
-2. 系统构建轻量级上下文（摘要信息）
-3. 组装 System Prompt（分段组装 + 工具定义）
-4. Agent Loop：LLM 可主动调用工具获取详细信息
-5. 生成章节内容（流式输出）
-6. 保存章节为草稿状态
-7. 用户确认后，提取新实体（角色、场景、物品）并保存
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+一、两阶段生成架构
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+本系统采用「先生成，后确认」的两阶段流程，而非一次性生成并保存：
+
+阶段一（生成）：POST /chat  →  流式输出章节内容  →  前端展示给用户
+阶段二（确认）：POST /chat/confirm  →  保存到数据库  →  提取实体
+
+为什么要两阶段？
+1. 用户有机会预览和修改 AI 生成的内容
+2. 「重新生成」功能可以在确认前随时使用
+3. 实体提取（新角色/场景/物品）在确认阶段才进行，避免白费 token
+4. 时间管理系统在确认阶段才回放时间操作，保证一致性
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+二、Agent Loop 模式
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+传统 LLM 调用是「一次提问，一次回答」。Agent Loop 让 LLM 可以主动查询信息：
+
+  User: "写一章关于林远和师父的对话"
+    ↓
+  LLM: "我需要了解林远的角色信息"  ← 返回 tool_call
+    ↓
+  系统: 查询数据库，返回林远的角色数据  ← 执行工具
+    ↓
+  LLM: "还需要了解师父的信息"  ← 再次返回 tool_call
+    ↓
+  系统: 查询数据库，返回师父数据  ← 再次执行工具
+    ↓
+  LLM: "好的，开始写章节..."  ← 最终返回 content
+    ↓
+  User: 看到生成的章节内容
+
+这种模式的好处：
+- 上下文按需加载，不需要把所有数据一次性塞进 prompt
+- LLM 自主决定需要哪些信息，不需要人工干预
+- 大幅度节省 token（只加载真正需要的信息）
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+三、工具循环次数限制
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+LLM 可能无限调用工具（bug、prompt 注入、或模型本身的幻觉），
+设置 MAX_TOOL_CALLS = 5 作为安全阀。超过限制后，移除所有工具定义，
+强制 LLM 只用已有信息生成。
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+四、SSE 流式输出协议
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+前端通过 SSE（Server-Sent Events）接收流式数据，格式如下：
+
+  data: {"type": "content", "content": "文本片段"}          ← 生成内容
+  data: {"type": "tool_call", "name": "get_character", ...}  ← 工具调用
+  data: {"type": "tool_result", "name": "get_character", ...} ← 工具结果
+  data: {"type": "warning", "message": "超出工具调用限制"}   ← 警告信息
+  data: {"type": "done", "word_count": N, ...}               ← 完成事件
+  data: {"type": "error", "message": "..."}                  ← 错误事件
+
+前端根据 type 字段分别处理：content 追加到编辑器，tool_call 显示通知等。
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+五、对话上下文管理
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+对话上下文存储在内存字典 _conversation_contexts 中。
+结构：{conversation_id: [{"role": "user/assistant", "content": "..."}]}
+每次 /chat 请求会追加 user 和 assistant 消息到对应对话。
+
+注意：内存存储重启后丢失。生产环境应迁移到 Redis 等外部存储。
+
+当对话历史超过 20 条时，通过 _compact_history() 压缩：
+保留前 3 条（初始上下文）和后 17 条（当前工作），中间生成摘要。
 
 API 端点：
-- POST /chat: 故事编写对话（流式输出，支持工具调用）
-- POST /chat/confirm: 确认保存章节（提取实体）
-- POST /chat/regenerate: 重新生成章节
-
-技术细节：
-- 使用 SSE（Server-Sent Events）实现流式输出
-- 支持 Agent Loop（LLM 可主动调用工具）
-- 工具调用次数限制（防止无限循环）
-- 对话上下文存储在内存中（生产环境应使用 Redis）
+- POST /chat:             故事编写对话（流式输出，支持工具调用）
+- POST /chat/confirm:     确认保存章节（实体提取 + 时间回放）
+- POST /chat/regenerate:  重新生成章节（保留上下文）
 """
 
 import json
@@ -319,21 +383,56 @@ def get_next_chapter_number(session, story_id: str) -> int:
 
 # ==================== 时间记录回放 ====================
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  时间记录回放 _apply_time_records()                                         ║
+# ║                                                                              ║
+# ║  在 Agent Loop 中，LLM 可能会调用时间管理工具（advance_time、set_time 等）  ║
+# ║  来推进故事时间。但这些操作只是发生在 LLM 的「思维」中，还没有写入数据库。 ║
+# ║  这个函数的作用就是把这些「思维中的时间操作」真正回放到数据库里。           ║
+# ║                                                                              ║
+# ║  核心策略：                                                                  ║
+# ║  取 time_records 列表中的最后一条操作记录回放。为什么取最后一条？            ║
+# ║  因为 LLM 可能多次推进时间（先推进 3 天，再推进 7 天），我们只需要          ║
+# ║  最终的时间状态，不需要中间状态的过渡。                                      ║
+# ║                                                                              ║
+# ║  无记录时的兜底策略：                                                        ║
+# ║  如果 LLM 在整个生成过程中没有调用任何时间工具，默认推进 1 天。             ║
+# ║  这是为了确保时间线持续前进，故事不会永远停留在同一天。                     ║
+# ║                                                                              ║
+# ║  额外操作：                                                                  ║
+# ║  1. 从 total_days 反算具体的年月日季节（通过 SeasonManager）                 ║
+# ║  2. 创建 ChapterTimeline 记录（章节在时间线上的位置）                        ║
+# ║  3. 记录每个角色的时间状态快照（年龄、位置等）                               ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number: int, time_records: list) -> dict:
     """
     回放 Agent Loop 中的时间操作记录到数据库
 
     策略：取最后一条时间操作记录回放；无记录则默认推进 1 天
+
+    Args:
+        session: 数据库会话
+        story_id: 故事 ID
+        chapter_id: 当前章节 ID
+        chapter_number: 当前章节号
+        time_records: Agent Loop 中记录的时间操作列表
+            [{tool: "advance_time", result: {current_time: {...}, days_span: N, message: "..."}}, ...]
+
+    Returns:
+        {"days_span": int, "time_summary": str, "total_days": int}
     """
     from modules.common.models import StoryCalendar, ChapterTimeline
     from modules.time.season_manager import SeasonManager
 
+    # ── 获取或初始化故事日历 ──
+    # 故事日历是故事的时间基准，记录当前 total_days
+    # 新故事最初没有日历记录，需要初始化
     cal = session.query(StoryCalendar).filter(
         StoryCalendar.story_id == story_id
     ).first()
 
     if not cal:
-        # 初始化时间
+        # 初始化时间：故事从第 1 天开始，春季早晨
         cal = StoryCalendar(
             id=generate_id(), story_id=story_id,
             year=1, season="春", month=1, day=1,
@@ -346,11 +445,14 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
     time_summary = ""
 
     if time_records:
-        # 有记录：取最后一条回放
+        # ── 有时间操作记录：取最后一条 ──
+        # LLM 可能调用多次时间工具，但只有最终的生效
+        # 这避免了多次推进时的中间状态干扰
         last = time_records[-1]
         result = last.get("result", {})
 
         if last.get("tool") == "advance_time":
+            # advance_time 工具：按指定天数推进
             current = result.get("current_time", {})
             cal.year = current.get("year", cal.year)
             cal.season = current.get("season", cal.season)
@@ -362,6 +464,7 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
             time_summary = result.get("message", "")
 
         elif last.get("tool") == "set_time":
+            # set_time 工具：直接设置到指定时间点（可用于闪回或时间跳跃）
             new_time = result.get("new_time", {})
             cal.era = new_time.get("era", cal.era)
             cal.year = new_time.get("year", cal.year)
@@ -373,13 +476,26 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
             cal.time_description = result.get("description", "")
             days_span = cal.total_days - old_total_days
     else:
-        # 无记录：默认推进 1 天
+        # ── 无时间操作记录：默认推进 1 天 ──
+        # 兜底策略：如果 AI 没有主动管理时间，时间仍会自然流逝
         cal.total_days += 1
         cal.day = (cal.day or 1) + 1
         days_span = 1
         time_summary = "默认推进1天（AI未调用时间工具）"
 
-    # 从 total_days 反算 month/day/year/season
+    # ── 从 total_days 反算年月日季节 ──
+    # 故事时间的唯一基准是 total_days（总天数），年月日季节都是由此反算的。
+    # 这种设计的优点是简单可靠，不需要复杂的日历计算。
+    #
+    # 换算规则：
+    # - 1 年 = 360 天（简化为 12 个月 × 30 天）
+    # - 1 季 = 3 个月
+    # - 月份 → 季节通过 SeasonManager
+    #
+    # 为什么用 360 天制？
+    # 故事世界不需要与真实世界的公历完全对齐。360 天制计算简单，
+    # 适合大多数幻想/历史题材。如果故事需要精确的日历系统，
+    # 可以在 SeasonManager 中自定义。
     td = cal.total_days or 1
     cal.year = ((td - 1) // 360) + 1
     cal.month = ((td - 1) % 360) // 30 + 1
@@ -387,7 +503,12 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
     cal.season = SeasonManager.get_season_from_month(cal.month)
     cal.current_chapter = chapter_number
 
-    # 创建章节时间线
+    # ── 创建章节时间线 ──
+    # ChapterTimeline 记录了每一章在时间线上的位置，包括：
+    # - start_total_days: 章节开始时的故事时间
+    # - end_total_days: 章节结束时的故事时间
+    # - days_span: 时间跨度（这章推进了多少天）
+    # 这些数据用于前端的时间线可视化展示
     timeline = ChapterTimeline(
         id=generate_id(), story_id=story_id,
         chapter_id=chapter_id, chapter_number=chapter_number,
@@ -399,12 +520,15 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
     )
     session.add(timeline)
 
-    # ═══════════════════════════════════════════════════════════
-    #  记录角色时间状态（仅当时间实际变化时）
-    # ═══════════════════════════════════════════════════════════
+    # ── 记录角色时间状态 ──
+    # 每个角色在每章结束时的年龄、位置等状态快照都被记录下来。
+    # 这为未来的「闪回」「时间跳跃」「角色年龄追踪」等功能提供数据支持。
+    # 仅当时间有实际变化时才记录，避免无意义的重复数据。
     if days_span > 0:
         _record_character_time_states(session, story_id, chapter_number, cal, days_span)
 
+    # ── 统一提交 ──
+    # 一次性提交所有变更（日历 + 时间线 + 角色状态），保持事务原子性
     session.commit()
 
     return {
@@ -414,6 +538,21 @@ def _apply_time_records(session, story_id: str, chapter_id: str, chapter_number:
     }
 
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  角色时间状态记录 _record_character_time_states()                            ║
+# ║                                                                              ║
+# ║  每次时间推进后，为每个活跃角色创建一条时间状态快照。                       ║
+# ║                                                                              ║
+# ║  为什么需要这个功能？                                                        ║
+# ║  1. 角色年龄追踪 —— 跨越多年的故事中，角色年龄会变化                        ║
+# ║  2. 闪回支持 —— 回到过去的章节时，需要知道角色当时的状态                    ║
+# ║  3. 时间线可视化 —— 展示每个角色在故事时间轴上的位置变化                    ║
+# ║                                                                              ║
+# ║  年龄计算策略：                                                              ║
+# ║  从角色的 EntityFeature 中查找包含 "age" 或 "年龄" 的特征定义。              ║
+# ║  这是因为年龄是自定义特征（在特征管理页面定义），而非固定字段。              ║
+# ║  如果找到数字类型的年龄值，按 360 天 = 1 年的换算比例增量。                  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 def _record_character_time_states(session, story_id: str, chapter_number: int, cal, days_span: int):
     """
     记录所有活跃角色在指定时间点的状态快照
@@ -437,7 +576,9 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
     ).all()
 
     for character in characters:
-        # ── 从 EntityFeature 中查找年龄特征 ──
+        # ── 第一步：从 EntityFeature 中查找年龄特征 ──
+        # 年龄不是 Character 表的固定字段，而是特征系统中的一个自定义特征。
+        # 我们遍历角色的所有特征值，查找 feature_path 包含 "age" 或 "年龄" 的特征。
         age = None
         age_features = session.query(EntityFeature).filter(
             EntityFeature.story_id == story_id,
@@ -446,14 +587,17 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
         ).all()
 
         for af in age_features:
-            # 检查 feature_path（特征定义 ID）是否包含 age/年龄 关键词
+            # 特征路径的命名惯例：通常为 "group_id.feature_id"
+            # 检查是否包含年龄相关关键词（支持中英文）
             path_lower = (af.feature_path or "").lower()
             if "age" in path_lower or "年龄" in path_lower:
                 try:
+                    # 特征值以 JSON 字符串存储，需要反序列化
                     fv = json.loads(af.feature_value) if af.feature_value else None
                 except (json.JSONDecodeError, TypeError):
                     fv = af.feature_value
 
+                # 年龄值可能是数字或字符串数字
                 if isinstance(fv, (int, float)):
                     age = int(fv)
                     break
@@ -461,13 +605,16 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
                     age = int(fv.strip())
                     break
 
-        # ── 增量年龄：如果时间有推进，年龄相应增加 ──
+        # ── 第二步：增量年龄计算 ──
+        # 如果时间推进跨越了完整的年份（360 天），年龄相应增加
+        # 注意：这里只计算整年增量，不满一年的部分忽略
         if age is not None and days_span > 0:
             years_passed = days_span // 360
             if years_passed > 0:
                 age += years_passed
 
-        # ── 构建描述文本 ──
+        # ── 第三步：构建人类可读的描述文本 ──
+        # 用于前端展示和 LLM 上下文注入
         time_parts = []
         if cal.era:
             time_parts.append(str(cal.era))
@@ -486,11 +633,13 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
         age_str = f"，年龄约{age}" if age is not None else ""
         description = f"第{chapter_number}章时{character.name}{age_str}，故事时间：{time_str}"
 
-        # ── 尝试从角色关系中推断当前场景 ──
+        # ── 第四步：尝试从角色关系中推断当前场景 ──
+        # 如果角色有 "at" / "位于" / "在" / "located_in" 类型的关系，
+        # 可以推断出角色当前所在的场景。
+        # 注意：这是一个近似推断，不保证准确。
         location_id = None
         try:
             from modules.common.models import CharacterRelationship
-            # 查询是否有最近的场景关联关系
             rel = session.query(CharacterRelationship).filter(
                 CharacterRelationship.story_id == story_id,
                 (CharacterRelationship.character_id_1 == character.id) |
@@ -500,8 +649,9 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
             if rel:
                 location_id = rel.character_id_2 if rel.character_id_1 == character.id else rel.character_id_1
         except Exception:
-            pass  # location_id 保持 None
+            pass  # 异常时保持 location_id = None
 
+        # ── 第五步：创建时间状态记录 ──
         state = CharacterTimeState(
             id=generate_id(),
             story_id=story_id,
@@ -524,11 +674,40 @@ def _record_character_time_states(session, story_id: str, chapter_number: int, c
 
 # ==================== 上下文压缩 ====================
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  对话历史压缩 _compact_history()                                            ║
+# ║                                                                              ║
+# ║  为什么需要压缩？                                                            ║
+# ║  每次 Agent Loop 调用 LLM 时，都需要把整个对话历史传给 API。随着对话进行，  ║
+# ║  历史消息越积越多，token 消耗越来越大。当超过限制时，需要压缩。             ║
+# ║                                                                              ║
+# ║  压缩策略：「掐头去尾，中间摘要」                                            ║
+# ║  - 保留头部（前 3 条）：包含初始的 system prompt 和最早的对话上下文         ║
+# ║  - 保留尾部（后 17 条）：最近的工作消息，包含最新的用户指令和 AI 回复       ║
+# ║  - 中间部分（被裁掉的消息）：用一条简短的摘要消息替代                      ║
+# ║                                                                              ║
+# ║  为什么不直接丢弃？                                                          ║
+# ║  LLM 的注意力机制对位置敏感。直接丢弃中间消息会导致 LLM 丢失对之前讨论      ║
+# ║  内容的感知。一条摘要消息虽然信息量有限，但至少告诉 LLM 「这里有些内容      ║
+# ║  被省略了」，避免它产生困惑。                                                ║
+# ║                                                                              ║
+# ║  为什么用 20 条作为限制？                                                    ║
+# ║  这是一个经验值。对于故事编写场景，一次对话通常 5-10 轮（用户编写 →         ║
+# ║  AI 生成 → 用户修改 → ...）。20 条足够覆盖大部分场景。                     ║
+# ║                                                                              ║
+# ║  可能的改进方向：                                                            ║
+# ║  1. 使用 LLM 对中间消息做真正的语义摘要（而非简单的计数报告）               ║
+# ║  2. 基于 token 数而非消息数做压缩触发                                       ║
+# ║  3. 给早期消息分配更低的注意力权重                                          ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 def _compact_history(history: List[Dict[str, Any]], max_messages: int = 20) -> List[Dict[str, Any]]:
     """
     简化版上下文压缩
 
     策略：保留头部（初始上下文）和尾部（当前工作），中间裁掉
+
+    注意：这是简化实现。完整的实现应该用 LLM 对中间部分做语义摘要，
+    而不是简单计算消息条数。
 
     Args:
         history: 对话历史列表
@@ -559,6 +738,67 @@ MAX_TOOL_CALLS = 5
 
 # ==================== Agent Loop 共享逻辑 ====================
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  █████╗  ██████╗ ███████╗███╗   ██╗████████╗    ██╗      ██████╗  ██████╗ ██████╗  ║
+# ║  ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝    ██║     ██╔═══██╗██╔═══██╗██╔══██╗ ║
+# ║  ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║       ██║     ██║   ██║██║   ██║██████╔╝ ║
+# ║  ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║       ██║     ██║   ██║██║   ██║██╔═══╝  ║
+# ║  ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║       ███████╗╚██████╔╝╚██████╔╝██║      ║
+# ║  ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝       ╚══════╝ ╚═════╝  ╚═════╝ ╚═╝      ║
+# ║                                                                              ║
+# ║  这是整个系统的核心引擎！它实现了一个完整的 Agent Loop（智能体循环），       ║
+# ║  让 LLM 可以像人类作者一样主动查询参考资料，而不是被动地等待指令。           ║
+# ║                                                                              ║
+# ║  被 /chat 和 /regenerate 两个端点共用，避免代码重复。                        ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  Agent Loop 完整数据流                                                      ║
+# ║                                                                              ║
+# ║  开始                                                                        ║
+# ║    │                                                                         ║
+# ║    ▼                                                                         ║
+# ║  ┌──────────────────────────────────────┐                                  ║
+# ║  │  消息组合                              │                                  ║
+# ║  │  [system prompt]                      │                                  ║
+# ║  │  + [压缩后的对话历史]                   │                                  ║
+# ║  │  + [用户最新消息]                      │                                  ║
+# ║  └────────────┬─────────────────────────┘                                  ║
+# ║               │                                                              ║
+# ║               ▼                                                              ║
+# ║  ┌──────────────────────────────────────┐                                  ║
+# ║  │  调用 LLM (chat)                      │                                  ║
+# ║  │  tools=STORY_TOOLS (10个可用工具)     │                                  ║
+# ║  │  tool_choice="auto" (LLM自主选择)     │                                  ║
+# ║  └────────────┬─────────────────────────┘                                  ║
+# ║               │                                                              ║
+# ║               ▼                                                              ║
+# ║  ┌──────────────────────────────────────┐                                  ║
+# ║  │  检查响应                              │                                  ║
+# ║  │  ┌─────────────┐   ┌──────────────┐   │                                  ║
+# ║  │  │ 有 tool_calls│   │ 无 tool_calls│   │                                  ║
+# ║  │  │  → 执行工具  │   │  → 最终内容  │   │                                  ║
+# ║  │  └──────┬──────┘   └──────┬───────┘   │                                  ║
+# ║  └─────────┼─────────────────┼───────────┘                                  ║
+# ║            │                 │                                                ║
+# ║            ▼                 ▼                                                ║
+# ║  ┌──────────────────┐  ┌─────────────┐                                     ║
+# ║  │ 是否超过 5 次？   │  │ yield content│                                     ║
+# ║  │ 是 → 移除工具重试 │  │ yield done    │                                     ║
+# ║  │ 否 → 继续循环    │  └─────────────┘                                     ║
+# ║  └──────────────────┘                                                        ║
+# ║            │                                                                  ║
+# ║            ▼                                                                  ║
+# ║  ┌──────────────────────────────────────┐                                  ║
+# ║  │  执行工具调用                          │                                  ║
+# ║  │  1. yield tool_call (通知前端)        │                                  ║
+# ║  │  2. tool_handlers.handle_tool_call()  │                                  ║
+# ║  │  3. yield tool_result (返回结果)      │                                  ║
+# ║  │  4. 追加 tool 消息到 messages         │                                  ║
+# ║  └────────────┬─────────────────────────┘                                  ║
+# ║               │                                                              ║
+# ║               └──→ 回到「调用 LLM」步骤（继续循环）                         ║
+# ║                                                                              ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 async def _agent_loop_generate(
     system_prompt: str,
     user_message: str,
@@ -568,11 +808,50 @@ async def _agent_loop_generate(
     """
     共享的 Agent Loop 生成器 — 被 /chat 和 /regenerate 共用
 
-    内部处理：LLM 调用、工具调用循环、次数限制、流式输出事件
+    这是一个 async generator，通过 yield 逐步输出 SSE 事件。
+    调用方（FastAPI 端点）将这些事件包装为 SSE 响应流发送给前端。
 
-    Yields:
-        dict: {"type": "content"|"tool_call"|"tool_result"|"warning"|"done", ...}
+    内部处理：
+    - 消息组合（system + history + user）
+    - LLM 调用（带工具定义）
+    - 工具调用循环（最多 5 次迭代）
+    - 响应内容收集
+    - SSE 事件通知
+
+    参数说明：
+    - system_prompt: 系统提示词，由 prompt_assembler 组装，包含身份设定、工具定义和上下文索引
+    - user_message: 用户的编写指令
+    - history: 该对话的历史消息列表（可能已被 _compact_history 压缩）
+    - tool_handlers: 故事工具处理器实例，负责执行所有故事相关的工具调用
+
+    Yields 的 SSE 事件类型：
+    ┌──────────────┬──────────────────────────────────────────────────────────┐
+    │ type         │ 说明                                                     │
+    ├──────────────┼──────────────────────────────────────────────────────────┤
+    │ content      │ LLM 生成的文本片段，逐段输出                              │
+    │ tool_call    │ LLM 请求调用某个工具（含工具名和参数）                    │
+    │ tool_result  │ 工具执行后的返回结果                                     │
+    │ warning      │ 警告信息（如工具调用次数超限）                           │
+    │ done         │ 生成完成（含完整内容，供后续使用）                       │
+    └──────────────┴──────────────────────────────────────────────────────────┘
     """
+    # ═══════════════════════════════════════════════════════════════════════
+    #  第一步：消息组合
+    # ═══════════════════════════════════════════════════════════════════════
+    # 最终发送给 LLM 的消息列表结构：
+    #
+    #   [0] {"role": "system",  "content": system_prompt}
+    #      └── 系统提示词：身份设定 + 写作规则 + 故事状态摘要 + 工具定义
+    #          （通常在 2000-3000 tokens 之间，随故事进行会增加）
+    #
+    #   [1..N] {"role": "user", "content": "..."}
+    #          {"role": "assistant", "content": "..."}
+    #      └── 压缩后的对话历史（已被 _compact_history 处理）
+    #          保留前 3 条和后 17 条，中间用摘要替代
+    #
+    #   [N+1] {"role": "user", "content": user_message}
+    #      └── 用户最新的编写指令
+    #
     messages = [{"role": "system", "content": system_prompt}]
 
     # 压缩并添加对话历史
@@ -580,29 +859,62 @@ async def _agent_loop_generate(
     messages.extend(compressed)
     messages.append({"role": "user", "content": user_message})
 
+    # ═══════════════════════════════════════════════════════════════════════
+    #  工具调用计数器
+    # ═══════════════════════════════════════════════════════════════════════
+    # 追踪本轮循环中 LLM 一共发起了多少次工具调用。
+    # 注意：每次 LLM 响应可能包含多个 tool_calls（并行调用），
+    # 这里按总调用次数统计，而非循环轮数。
     tool_call_count = 0
+
+    # 累积最终生成的内容文本
     full_content = ""
 
+    # ═══════════════════════════════════════════════════════════════════════
+    #  主循环：Agent Loop
+    # ═══════════════════════════════════════════════════════════════════════
+    # 循环条件：LLM 返回 tool_calls 就继续，否则结束。
+    # 每次循环的流程：
+    #   1. 调用 llm_client.chat()（非流式！）
+    #   2. 检查响应中是否有 tool_calls
+    #   3. 有 → 执行工具 → 追加结果到 messages → 继续循环
+    #   4. 无 → 输出最终内容 → 结束循环
+    #
+    # 为什么 Agent Loop 中用 chat() 而非 chat_stream()？
+    # 工具调用循环中，我们需要等待 LLM 的完整响应来判断是否有 tool_calls。
+    # 流式 API 虽然能提前看到内容，但 tool_calls 需要累积完才知道。
+    # 所以循环内用同步 chat()，只有最终内容才通过 stream 发给前端。
     while True:
+        # ──────────────────────────────────────────────────────────────
+        #  LLM 调用
+        # ──────────────────────────────────────────────────────────────
         response = await llm_client.chat(
             messages=messages,
-            tools=STORY_TOOLS,
-            tool_choice="auto",
-            temperature=0.7,
-            max_tokens=4096,
+            tools=STORY_TOOLS,      # 10 个故事相关工具（get_character, search_memories 等）
+            tool_choice="auto",      # "auto" = LLM 自主决定是否调用工具
+            temperature=0.7,         # 中等温度，兼顾创意和一致性
+            max_tokens=4096,         # 单次响应的最大 token 数
         )
 
         tool_calls = response.get("tool_calls")
+
+        # ──────────────────────────────────────────────────────────────
+        #  情况 A：LLM 请求调用工具
+        # ──────────────────────────────────────────────────────────────
         if tool_calls:
             tool_call_count += len(tool_calls)
+
+            # ── 安全检查：工具调用次数限制 ──
+            # 防止 LLM 进入无限工具调用循环（这确实会发生，尤其是复杂 prompt 下）
             if tool_call_count > MAX_TOOL_CALLS:
                 yield {
                     "type": "warning",
                     "message": f"已达到工具调用次数上限（{MAX_TOOL_CALLS}次），基于已有信息生成内容。"
                 }
+                # 移除所有工具定义，强制 LLM 只用已有信息生成
                 response = await llm_client.chat(
                     messages=messages,
-                    tools=None,
+                    tools=None,       # ← 关键：不再提供工具
                     temperature=0.7,
                     max_tokens=4096,
                 )
@@ -611,47 +923,111 @@ async def _agent_loop_generate(
                     yield {"type": "content", "content": full_content}
                 break
 
-            # 添加 assistant 消息（含工具调用）
+            # ── 将 LLM 的 tool_calls 响应追加到消息列表 ──
+            # 这是 OpenAI API 的要求：下一次调用时需要包含上一次的 tool_calls
+            # 否则 LLM 会不知道之前请求过什么工具
             messages.append({
                 "role": "assistant",
                 "content": response.get("content", ""),
                 "tool_calls": tool_calls,
             })
 
+            # LLM 可能在返回 tool_calls 的同时也返回了文本内容
+            # （例如 "让我查一下角色的信息..." 然后调用工具）
             if response.get("content"):
                 yield {"type": "content", "content": response["content"]}
 
-            # 执行工具调用
+            # ── 执行每一个工具调用 ──
             for tc in tool_calls:
                 tool_name = tc["function"]["name"]
                 tool_input = json.loads(tc["function"]["arguments"])
 
+                # 通知前端：LLM 正在调用 X 工具
                 yield {"type": "tool_call", "name": tool_name, "input": tool_input}
 
+                # 实际执行工具（同步方法，但内部可能涉及数据库查询）
                 tool_result = tool_handlers.handle_tool_call(tool_name, tool_input)
 
+                # 通知前端：工具返回结果
+                # 结果截断到 500 字符：避免 SSE 消息过大，前端只需要知道大概结果
                 yield {"type": "tool_result", "name": tool_name, "result": tool_result[:500]}
 
+                # 将工具结果以 "tool" 角色追加到消息列表
+                # 这是 Agent Loop 的核心：LLM 看到工具结果后，可以继续推理
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc["id"],
                     "content": tool_result,
                 })
 
+            # 继续循环，让 LLM 基于工具结果做下一步判断
             continue
 
-        # 无工具调用 — 最终响应
+        # ──────────────────────────────────────────────────────────────
+        #  情况 B：LLM 直接返回内容（无工具调用）
+        # ──────────────────────────────────────────────────────────────
+        # 这是最理想的情况：LLM 已经收集了足够的信息，可以生成最终内容了
         if response.get("content"):
             full_content = response["content"]
             yield {"type": "content", "content": full_content}
 
+        # 结束 Agent Loop
         break
 
+    # ═══════════════════════════════════════════════════════════════════════
+    #  生成完成
+    # ═══════════════════════════════════════════════════════════════════════
+    # 发送完成事件，包含完整内容供调用方使用（如保存到对话历史）
+    # 注意：此时还不保存到数据库，要等用户点击「确认保存」按钮
     yield {"type": "done", "full_content": full_content}
 
 
 # ==================== API 端点 ====================
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  POST /chat — 故事编写对话入口                                              ║
+# ║                                                                              ║
+# ║  这是系统最核心的 API 端点。用户在这里输入编写指令，通过 Agent Loop          ║
+# ║  生成故事章节内容，通过 SSE 流式返回给前端。                                ║
+# ║                                                                              ║
+# ║  处理流程（从请求到响应）：                                                  ║
+# ║                                                                              ║
+# ║  1. 对话管理                                                                ║
+# ║     - 创建或获取 conversation_id（用于多轮对话）                             ║
+# ║     - 从 _conversation_contexts 中获取历史消息                              ║
+# ║                                                                              ║
+# ║  2. 上下文构建（LightweightContextBuilder）                                  ║
+# ║     - 查询故事中的角色列表（仅名称和类型，~50 tokens）                      ║
+# ║     - 查询场景列表（仅名称）                                                ║
+# ║     - 查询规则索引（仅名称和分类）                                          ║
+# ║     - 查询记忆索引（每个角色最近 3 条）                                     ║
+# ║     - 查询伏笔/任务摘要                                                     ║
+# ║     - 查询当前可用角色（NPCSchedule 按时段+场景过滤）                       ║
+# ║     输出：轻量级上下文字典（约 500 tokens）                                 ║
+# ║                                                                              ║
+# ║  3. System Prompt 组装（assemble_system_prompt）                             ║
+# ║     - 身份设定：你是一个故事编写助手                                        ║
+# ║     - 写作原则：保持一致性、渐进式揭示                                      ║
+# ║     - 故事状态：当前进度、已创建的角色/场景/物品                            ║
+# ║     - 上下文索引：角色列表、场景列表、规则索引、记忆索引                    ║
+# ║     - 工具定义：10 个可用工具的 JSON Schema                                 ║
+# ║     输出：完整的 system prompt 字符串（约 2500 tokens）                     ║
+# ║                                                                              ║
+# ║  4. Agent Loop（_agent_loop_generate）                                       ║
+# ║     - LLM 自主决定是否调用工具获取详细信息                                  ║
+# ║     - 最多 5 次工具调用                                                    ║
+# ║     - 通过 yield 逐步输出 SSE 事件                                          ║
+# ║                                                                              ║
+# ║  5. SSE 响应流                                                              ║
+# ║     - 每个事件以 "data: {json}\n\n" 格式发送                                ║
+# ║     - 前端通过 EventSource 或 fetch+ReadableStream 解析                      ║
+# ║                                                                              ║
+# ║  6. 对话历史更新                                                            ║
+# ║     - 将用户消息和 AI 回复追加到对话上下文                                  ║
+# ║     - 为可能的「重新生成」请求保留上下文                                    ║
+# ║                                                                              ║
+# ║  注意：此时不创建章节！章节在用户点击「确认保存」后才创建（/chat/confirm）  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 @router.post("/chat")
 async def story_chat(story_id: str, request: ChatRequest):
     """
@@ -674,27 +1050,38 @@ async def story_chat(story_id: str, request: ChatRequest):
     Returns:
         StreamingResponse（SSE 流）
     """
-    # 获取或创建对话 ID
+    # ── 第一步：对话管理 ──
+    # 如果用户提供了 conversation_id，续接已有对话
+    # 否则创建新对话
     conversation_id = request.conversation_id or generate_id()
     if conversation_id not in _conversation_contexts:
         _conversation_contexts[conversation_id] = []
 
-    # 构建轻量级上下文
+    # ── 第二步：构建轻量级上下文 ──
+    # LightweightContextBuilder 负责收集当前故事的摘要信息，
+    # 包括角色列表、场景列表、规则索引、记忆索引等。
+    # 这些都是轻量级数据（~500 tokens），用于注入 System Prompt。
     builder = LightweightContextBuilder(story_id)
     context = builder.build_context(request.message)
 
-    # 组装 System Prompt（包含工具定义）
+    # ── 第三步：组装 System Prompt ──
+    # prompt_assembler 将上下文信息 + 工具定义 + 身份设定
+    # 组装成一个完整的 System Prompt 字符串。
     system_prompt = assemble_system_prompt(context, tools=STORY_TOOLS)
 
-    # 初始化工具处理器
+    # ── 第四步：初始化工具处理器 ──
+    # StoryToolHandlers 封装了所有工具的执行逻辑，
+    # 内部包含数据库查询、向量搜索、一致性检查等功能。
     tool_handlers = StoryToolHandlers(story_id)
 
+    # ── 第五步：构建 SSE 事件生成器 ──
     async def event_generator() -> AsyncGenerator[str, None]:
         """SSE 事件生成器（使用共享 Agent Loop）"""
         history = _conversation_contexts[conversation_id]
         full_content = ""
 
         try:
+            # 进入 Agent Loop，逐事件处理
             async for event in _agent_loop_generate(
                 system_prompt=system_prompt,
                 user_message=request.message,
@@ -702,15 +1089,20 @@ async def story_chat(story_id: str, request: ChatRequest):
                 tool_handlers=tool_handlers,
             ):
                 if event["type"] == "done":
+                    # done 事件存下 full_content，但不立即发送
+                    # 等后续处理完对话历史后再发送最终 done 事件
                     full_content = event["full_content"]
                 elif event["type"] == "warning":
+                    # 警告事件单独处理（也是 SSE 格式）
                     yield f"data: {json.dumps(event)}\n\n"
                 else:
+                    # 其他事件（content/tool_call/tool_result）直接转发
                     yield f"data: {json.dumps(event)}\n\n"
 
             tool_handlers.close()
 
-            # 更新对话历史
+            # ── 第六步：更新对话历史 ──
+            # 保存用户消息和 AI 回复，为后续对话和「重新生成」保留上下文
             _conversation_contexts[conversation_id].append({
                 "role": "user",
                 "content": request.message,
@@ -720,7 +1112,8 @@ async def story_chat(story_id: str, request: ChatRequest):
                 "content": full_content,
             })
 
-            # 发送完成事件（不创建章节，等待用户确认）
+            # ── 发送完成事件 ──
+            # 包含 word_count（用于前端统计）和 conversation_id（用于后续操作）
             yield f"data: {json.dumps({'type': 'done', 'word_count': len(full_content), 'conversation_id': conversation_id})}\n\n"
 
         except Exception as e:
@@ -728,6 +1121,12 @@ async def story_chat(story_id: str, request: ChatRequest):
             tool_handlers.close()
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
+    # ── 返回 SSE 流式响应 ──
+    # 关键响应头：
+    # - media_type: "text/event-stream" — 告知浏览器这是一个 SSE 流
+    # - Cache-Control: "no-cache" — 禁止浏览器缓存，防止中断
+    # - Connection: "keep-alive" — 保持长连接
+    # - X-Accel-Buffering: "no" — 禁用 Nginx 缓冲（如果有反向代理）
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
@@ -739,16 +1138,51 @@ async def story_chat(story_id: str, request: ChatRequest):
     )
 
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  POST /chat/confirm — 确认保存章节（两阶段架构的第二阶段）                    ║
+# ║                                                                              ║
+# ║  用户阅读完 AI 生成的内容后，点击「确认保存」按钮触发此端点。              ║
+# ║  这是两阶段架构的「确认」阶段，负责：                                      ║
+# ║                                                                              ║
+# ║  1. 章节持久化                                                              ║
+# ║     - 从内容中解析标题（# 开头的第一行为标题）                             ║
+# ║     - 计算章节号（自增）                                                   ║
+# ║     - 保存到 chapters 表，状态为 "saved"                                   ║
+# ║                                                                              ║
+# ║  2. 实体提取（关键步骤！）                                                  ║
+# ║     - 调用 LLM 分析章节内容                                               ║
+# ║     - 提取新出现的角色、场景、物品                                         ║
+# ║     - 检测已有角色的特征变化                                               ║
+# ║     - 生成章节摘要（50-100 字）                                            ║
+# ║     - 根据用户的确认选项（confirm_characters/locations/items）创建实体      ║
+# ║                                                                              ║
+# ║  3. 时间回放                                                                ║
+# ║     - 接收前端传来的 time_records（Agent Loop 中的时间操作记录）            ║
+# ║     - 回放时间操作到 StoryCalendar                                          ║
+# ║     - 创建 ChapterTimeline（章节在时间线上的位置）                          ║
+# ║     - 记录角色时间状态快照                                                  ║
+# ║                                                                              ║
+# ║  4. 事件/任务触发检查                                                       ║
+# ║     - 时间推进后，检查是否有到期的事件或任务                                ║
+# ║     - 自动将到期的 events 从 "pending" 变为 "active"                        ║
+# ║     - 自动将到期的 quests 从 "locked" 变为 "ready"                          ║
+# ║                                                                              ║
+# ║  为什么不在生成阶段就做这些？                                                ║
+# ║  - 用户可能对生成的内容不满意，点击「重新生成」                            ║
+# ║  - 实体提取消耗 tokens，确认前做是浪费                                     ║
+# ║  - 让用户有机会选择是否创建提取出的新实体                                  ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 @router.post("/chat/confirm")
 async def confirm_chapter(story_id: str, request: ConfirmRequest):
     """
     确认保存章节
 
     处理流程：
-    1. 创建章节
-    2. 调用 LLM 从章节内容中提取新实体
-    3. 根据用户确认创建新角色、场景、物品
+    1. 创建章节（解析标题、计算章节号）
+    2. 调用 LLM 从章节内容中提取新实体（角色、场景、物品）
+    3. 根据用户确认创建新实体
     4. 更新章节摘要和状态为「已保存」
+    5. 回放时间操作记录
 
     Args:
         story_id: 故事 ID
@@ -759,7 +1193,11 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
     """
     session = get_session(story_id)
     try:
-        # 从内容中解析标题
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 1：创建章节
+        # ═══════════════════════════════════════════════════════════════════
+        # 解析标题：支持 Markdown 格式的 # 标题
+        # 如果内容以 "# " 开头，取第一行为标题，剩余部分为正文
         content = request.content
         title = f"第{get_next_chapter_number(session, story_id)}章"
         if content.startswith("# "):
@@ -767,7 +1205,7 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
             title = lines[0].replace("# ", "").strip()
             content = lines[1].strip() if len(lines) > 1 else ""
 
-        # 创建章节
+        # 创建章节记录
         chapter = Chapter(
             id=generate_id(),
             story_id=story_id,
@@ -780,7 +1218,11 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         session.add(chapter)
         session.commit()
 
-        # 构建上下文用于实体提取
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 2：构建实体提取上下文
+        # ═══════════════════════════════════════════════════════════════════
+        # 收集已有的角色、场景、物品列表，告诉 LLM 哪些是已经存在的
+        # 这样 LLM 就不会把已有角色误判为新角色
         context = {
             "characters": [
                 {"name": c.name}
@@ -803,16 +1245,24 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
             ],
         }
 
-        # 调用 LLM 提取实体
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 3：调用 LLM 提取实体
+        # ═══════════════════════════════════════════════════════════════════
+        # 使用专门的提取 prompt，temperature=0.3（低温度，确保准确性）
+        # 提取结果包含：新角色、新场景、新物品、角色变化、章节摘要
         extraction_result = await extract_entities(chapter.content, context)
 
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 4：根据用户确认创建实体
+        # ═══════════════════════════════════════════════════════════════════
+        # 用户可以在前端选择是否创建新实体
+        # 有些提取结果用户可能不想创建（如误提取的实体）
         created_entities = {
             "characters": [],
             "locations": [],
             "items": []
         }
 
-        # 根据用户确认创建实体
         if request.confirm_characters and extraction_result.get("new_characters"):
             created_entities["characters"] = create_characters(
                 session, story_id, extraction_result["new_characters"]
@@ -833,12 +1283,27 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
             chapter.summary = extraction_result["chapter_summary"]
             session.commit()
 
-        # ═══════════════════════════════════════════════════
-        #  时间处理：从请求中获取时间操作记录并回放
-        #  前端在 confirm 时将 tool_handlers.get_time_records() 的结果传入
-        # ═══════════════════════════════════════════════════
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 5：时间处理 — 回放 Agent Loop 中的时间操作
+        # ═══════════════════════════════════════════════════════════════════
+        # 在 Agent Loop 中，LLM 可能调用了 advance_time 或 set_time 工具
+        # 但这些操作只是发生在 LLM 的返回值中，还没有写入数据库
+        # 前端在 confirm 时通过 request.time_records 把这些记录传回来
+        #
+        # time_records 的结构：
+        # [{"tool": "advance_time", "result": {"current_time": {...}, "days_span": 3, ...}}, ...]
         time_records = request.time_records or []
         time_info = _apply_time_records(session, story_id, chapter.id, chapter.chapter_number, time_records)
+
+        # ═══════════════════════════════════════════════════════════════════
+        #  步骤 6：触发检查（待实现）
+        # ═══════════════════════════════════════════════════════════════════
+        # TODO: 时间推进后检查是否有到期的事件/任务
+        # 例如：故事设置第 5 天触发「神秘人出现」事件，
+        # 当前时间推进到第 5 天后，该事件应自动激活。
+        # 查询 events 表中 trigger_total_days <= 当前 total_days
+        # 且 status == "pending" 的记录，将其 status 改为 "active"。
+        # 类似地，检查 quests 表中的 start_total_days。
 
         return {
             "success": True,
@@ -862,13 +1327,26 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         session.close()
 
 
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  POST /chat/regenerate — 重新生成章节                                       ║
+# ║                                                                              ║
+# ║  当用户对 AI 生成的内容不满意时，可以点击「重新生成」按钮。                ║
+# ║  此端点使用相同的对话上下文 + 原始编写指令，让 LLM 重新生成一次。          ║
+# ║                                                                              ║
+# ║  与 /chat 的区别：                                                          ║
+# ║  1. 必须提供 conversation_id（需要知道原始上下文）                          ║
+# ║  2. 自动移除上一轮助手回复（保留用户消息）                                  ║
+# ║  3. 使用特殊的重新生成指令（提示 LLM 用不同的表达方式）                     ║
+# ║                                                                              ║
+# ║  注意：此时不创建章节！同样要等用户确认后才保存。                           ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
 @router.post("/chat/regenerate")
 async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     """
     重新生成章节（流式输出）
 
     使用相同的对话上下文重新生成章节内容。
-    会移除上一轮的对话，然后用「重新生成」的指令再次调用 LLM。
+    会移除上一轮的助手回复，然后用「重新生成」的指令再次调用 LLM。
 
     Args:
         story_id: 故事 ID
@@ -877,7 +1355,7 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     Returns:
         StreamingResponse（SSE 流）
     """
-    # 获取对话历史
+    # ── 获取对话历史 ──
     conversation_id = request.conversation_id
     if conversation_id not in _conversation_contexts:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -886,7 +1364,8 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     if not history:
         raise HTTPException(status_code=400, detail="No conversation history")
 
-    # 找到最后一条用户消息
+    # ── 找到最后一条用户消息 ──
+    # 这就是原始的编写指令，需要用来重新生成
     last_user_message = None
     for msg in reversed(history):
         if msg["role"] == "user":
@@ -896,20 +1375,25 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
     if not last_user_message:
         raise HTTPException(status_code=400, detail="No user message found")
 
-    # 只移除助手回复，保留用户消息
+    # ── 移除上一轮助手回复 ──
+    # 只移除 assistant 角色的消息，保留用户消息
+    # 这样 LLM 在看到历史时不会混淆（不会同时看到旧回复和新生成的回复）
     while history and history[-1]["role"] == "assistant":
         history.pop()
 
-    # 构建上下文（统一使用轻量级构建器）
+    # ── 构建上下文（与 /chat 相同流程） ──
     builder = LightweightContextBuilder(story_id)
     context = builder.build_context(last_user_message)
 
-    # 组装 System Prompt（包含工具定义）
+    # 组装 System Prompt
     system_prompt = assemble_system_prompt(context, tools=STORY_TOOLS)
 
     # 初始化工具处理器
     tool_handlers = StoryToolHandlers(story_id)
 
+    # ── 重新生成指令 ──
+    # 提示 LLM 保持相同的故事情节走向，但使用不同的表达方式
+    # 这样不会产生完全不同的内容，而是同一故事的另一种写法
     regenerate_message = f"请重新生成上一章的内容，保持相同的情节走向但使用不同的表达方式。原始指令：{last_user_message}"
 
     async def event_generator() -> AsyncGenerator[str, None]:
@@ -932,7 +1416,7 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
 
             tool_handlers.close()
 
-            # 更新对话历史
+            # ── 更新对话历史 ──
             history.append({"role": "user", "content": regenerate_message})
             history.append({"role": "assistant", "content": full_content})
 
