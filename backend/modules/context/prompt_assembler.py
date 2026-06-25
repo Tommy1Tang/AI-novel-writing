@@ -157,7 +157,7 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
 
 ### 必须调用的场景
 
-- **提到某个角色时**：调用 `get_character` 获取角色的详细设定（性格、背景、关系）
+- **写某个角色时**：调用 `get_character` 获取详细设定。⚠️ 只查当前场景中要写的角色，不要批量查询所有角色。
 - **提到某个场景时**：调用 `get_location` 获取场景的详细描述
 - **提到某个物品时**：调用 `get_item` 获取物品的详细信息
 - **需要回忆过去事件时**：调用 `search_memories` 搜索相关记忆
@@ -169,7 +169,6 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
 - **需要了解伏笔状态时**：调用 `get_foreshadows` 获取伏笔列表
 - **需要了解任务进度时**：调用 `get_quests` 获取任务列表
 - **需要参考写作风格时**：调用 `get_writing_rule` 获取写作规则
-- **需要查看场景中的人物时**：调用 `list_characters` 获取角色列表
 
 ### 工具列表
 
