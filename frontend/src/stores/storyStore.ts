@@ -31,6 +31,7 @@ interface StoryStore {
   fetchStories: () => Promise<void>;                              // 获取故事列表
   fetchStory: (id: string) => Promise<void>;                     // 获取故事详情
   createStory: (name: string, description?: string) => Promise<Story>;  // 创建故事
+  updateStory: (id: string, data: Partial<Story>) => Promise<void>;  // 更新故事
   deleteStory: (id: string) => Promise<void>;                    // 删除故事
   clearCurrentStory: () => void;                                 // 清除当前故事
 }
@@ -92,6 +93,20 @@ export const useStoryStore = create<StoryStore>((set) => ({
     const story = await storyApi.create({ name, description });
     set((state) => ({ stories: [...state.stories, story] }));
     return story;
+  },
+
+  /**
+   * 更新故事
+   *
+   * @param id - 故事 ID
+   * @param data - 要更新的字段
+   */
+  updateStory: async (id: string, data: Partial<Story>) => {
+    const updated = await storyApi.update(id, data);
+    set((state) => ({
+      currentStory: state.currentStory?.id === id ? { ...state.currentStory, ...updated } : state.currentStory,
+      stories: state.stories.map((s) => (s.id === id ? { ...s, ...updated } : s)),
+    }));
   },
 
   /**

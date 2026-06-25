@@ -27,10 +27,15 @@ import { useStoryStore } from '../stores/storyStore';
 export default function StoryDetailPage() {
   const { storyId } = useParams<{ storyId: string }>();
   const navigate = useNavigate();
-  const { currentStory, loading, fetchStory, clearCurrentStory } = useStoryStore();
+  const { currentStory, loading, fetchStory, clearCurrentStory, updateStory } = useStoryStore();
 
   // 当前激活的标签页
   const [activeTab, setActiveTab] = useState('chat');
+
+  // 故事信息编辑状态
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
 
   // 加载故事详情，离开时清除
   useEffect(() => {
@@ -375,33 +380,48 @@ export default function StoryDetailPage() {
               borderLeft: '1px solid var(--color-border)'
             }}
           >
-            <h1 
-              style={{ 
-                fontFamily: 'var(--font-heading)',
-                fontSize: 'var(--text-xl)',
-                fontWeight: 'var(--font-bold)',
-                color: 'var(--color-gray-800)',
-                margin: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              {currentStory.name}
-            </h1>
-            {currentStory.description && (
-              <p 
-                style={{ 
-                  fontSize: 'var(--text-sm)',
-                  color: 'var(--color-text-secondary)',
-                  margin: 'var(--space-1) 0 0',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                {currentStory.description}
-              </p>
+            {editing ? (
+              <div className="flex flex-col gap-2">
+                <input
+                  type="text" value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="px-2 py-1 border rounded text-lg font-bold"
+                  style={{ fontFamily: 'var(--font-heading)' }}
+                  autoFocus
+                />
+                <input
+                  type="text" value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  className="px-2 py-1 border rounded text-sm"
+                  placeholder="故事简介（可选）"
+                />
+                <div className="flex gap-2">
+                  <button onClick={async () => {
+                    if (storyId && editName.trim()) {
+                      await updateStory(storyId, { name: editName.trim(), description: editDesc.trim() || null });
+                      setEditing(false);
+                    }
+                  }} className="btn btn-sm" style={{ color: 'var(--color-primary)' }}>保存</button>
+                  <button onClick={() => setEditing(false)} className="btn btn-sm" style={{ color: 'var(--color-text-secondary)' }}>取消</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'var(--text-xl)', fontWeight: 'var(--font-bold)', color: 'var(--color-gray-800)', margin: 0 }}>
+                    {currentStory.name}
+                  </h1>
+                  <button onClick={() => { setEditName(currentStory.name); setEditDesc(currentStory.description || ''); setEditing(true); }}
+                    className="btn btn-ghost btn-sm" style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} title="编辑">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                  </button>
+                </div>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)', margin: 'var(--space-1) 0 0' }}>
+                  {currentStory.description || '暂无简介'}
+                </p>
+              </>
             )}
           </div>
         </div>
