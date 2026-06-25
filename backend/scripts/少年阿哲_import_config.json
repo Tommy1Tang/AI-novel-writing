@@ -1,0 +1,147 @@
+{
+  "_comment": "故事导入配置模板。复制此文件，修改后配合 import_engine.py 使用。",
+
+  "story": {
+    "name": "故事名称",
+    "description": "故事简介"
+  },
+
+  "feature_groups": {
+    "基本信息": {
+      "applies_to": "character",
+      "description": "角色基本身份信息",
+      "features": {
+        "年龄": { "data_type": "text", "description": "角色年龄" },
+        "性别": { "data_type": "enum", "config": { "options": ["男", "女"] }, "description": "性别" },
+        "身份": { "data_type": "text", "description": "职业/身份" },
+        "身高": { "data_type": "text", "description": "身高描述" },
+        "体重": { "data_type": "text", "description": "体重描述" },
+        "皮肤": { "data_type": "text", "description": "皮肤特征" },
+        "婚姻状况": { "data_type": "text", "description": "婚姻状况" }
+      }
+    },
+    "身体数据": {
+      "applies_to": "character",
+      "description": "角色身体测量数据",
+      "features": {
+        "罩杯": { "data_type": "enum", "config": { "options": ["A","B","C","D","E","F","G","H","I","J","K"] }, "description": "胸围罩杯" },
+        "胸围": { "data_type": "text", "description": "胸围" },
+        "腰围": { "data_type": "text", "description": "腰围" },
+        "臀围": { "data_type": "text", "description": "臀围" }
+      }
+    },
+    "特殊部位颜色": {
+      "applies_to": "character",
+      "description": "角色身体特殊部位颜色描述",
+      "features": {
+        "乳头": { "data_type": "text", "description": "乳头颜色描述" },
+        "乳晕": { "data_type": "text", "description": "乳晕描述" },
+        "阴唇": { "data_type": "text", "description": "阴唇颜色描述" },
+        "阴蒂": { "data_type": "text", "description": "阴蒂特征描述" },
+        "肛门": { "data_type": "text", "description": "肛门颜色描述" },
+        "腋窝": { "data_type": "text", "description": "腋窝特征描述" },
+        "阴毛": { "data_type": "text", "description": "阴毛特征描述" }
+      }
+    },
+    "体味地图": {
+      "applies_to": "character",
+      "description": "角色身体各部位气味描述",
+      "features": {
+        "头发": { "data_type": "text", "description": "头发/头皮气味" },
+        "腋窝": { "data_type": "text", "description": "腋窝气味" },
+        "阴部": { "data_type": "text", "description": "阴部气味" },
+        "脚部": { "data_type": "text", "description": "脚部气味" },
+        "口腔": { "data_type": "text", "description": "口腔气味" },
+        "肛周": { "data_type": "text", "description": "肛周气味" },
+        "全身": { "data_type": "text", "description": "全身综合气味" }
+      }
+    },
+    "核心人设": {
+      "applies_to": "character",
+      "description": "角色性格与行为特征",
+      "features": {
+        "性格底色": { "data_type": "text", "description": "核心性格描述" },
+        "特殊癖好": { "data_type": "text", "description": "角色的特殊癖好" },
+        "禁止行为": { "data_type": "text", "description": "角色绝对不能做的事" }
+      }
+    },
+    "攻略信息": {
+      "applies_to": "character",
+      "description": "角色攻略进度信息",
+      "features": {
+        "当前阶段": { "data_type": "text", "description": "攻略阶段(L0-L4或描述)" },
+        "好感度": { "data_type": "number", "description": "好感度数值" },
+        "解锁状态": { "data_type": "text", "description": "已解锁的层级" },
+        "把柄": { "data_type": "text", "description": "角色的弱点/把柄" }
+      }
+    }
+  },
+
+  "character_sections": {
+    "_comment": "定义 .md 文件的 ## 章节如何映射到特征组。key 是 .md 中的章节标题（含 ## 前缀），value 是映射配置。",
+    "## 基本信息": {
+      "feature_group": "基本信息",
+      "parse_mode": "bullet_list",
+      "_note": "bullet_list 模式：逐行解析 - **key**：value，key 直接映射到特征名"
+    },
+    "## 特殊部位颜色": {
+      "feature_group": "特殊部位颜色",
+      "parse_mode": "bullet_list"
+    },
+    "## 体味地图": {
+      "feature_group": "体味地图",
+      "parse_mode": "table",
+      "_note": "table 模式：解析 markdown 表格，第一列为 key（部位），第二列为 value（气味）"
+    },
+    "## 解锁状态": {
+      "feature_group": "攻略信息",
+      "parse_mode": "table",
+      "field_map": {
+        "层级": "解锁状态",
+        "状态": "当前阶段"
+      }
+    }
+  },
+
+  "system_prompt_sections": {
+    "_comment": "这些 .md 章节的内容会被追加到角色的 system_prompt 字段",
+    "sections": ["## 性格", "## 攻略入口", "## 特殊价值", "## 母亲绿奴转化线"]
+  },
+
+  "skip_sections": {
+    "_comment": "这些 .md 章节在导入时跳过（另案处理或不需要）",
+    "sections": ["## 恋物关联物", "## 把柄", "## 把柄/弱点"]
+  },
+
+  "time_system": {
+    "months": [
+      {"name": "春一月", "days": 30, "season": "spring"},
+      {"name": "春二月", "days": 30, "season": "spring"},
+      {"name": "春三月", "days": 30, "season": "spring"},
+      {"name": "夏一月", "days": 30, "season": "summer"},
+      {"name": "夏二月", "days": 30, "season": "summer"},
+      {"name": "夏三月", "days": 30, "season": "summer"},
+      {"name": "秋一月", "days": 30, "season": "autumn"},
+      {"name": "秋二月", "days": 30, "season": "autumn"},
+      {"name": "秋三月", "days": 30, "season": "autumn"},
+      {"name": "冬一月", "days": 30, "season": "winter"},
+      {"name": "冬二月", "days": 30, "season": "winter"},
+      {"name": "冬三月", "days": 30, "season": "winter"}
+    ],
+    "periods": ["早上", "中午", "下午", "晚上", "深夜"],
+    "start_year": 1,
+    "start_month": 6,
+    "start_day": 1,
+    "start_period": "傍晚"
+  },
+
+  "data_sources": {
+    "_comment": "数据源路径。支持 .md 目录和 JSON 文件。",
+    "character_dir": "角色/",
+    "scene_dir": "场景/",
+    "import_json": "故事名_导入.json",
+    "npc_schedule_file": "数据/时间维度总表.md",
+    "relationship_file": "数据/家庭关系总表.md",
+    "_optional": ["如果某个文件不存在，对应步骤会跳过"]
+  }
+}
