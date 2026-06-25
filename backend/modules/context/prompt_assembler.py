@@ -142,7 +142,8 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
     """
     构建工具说明部分
 
-    明确指导 LLM 何时调用什么工具
+    注意：工具定义已通过 API 的 tools 参数直接传递给 LLM，
+    此段仅提供使用指引，不列出工具签名（避免 LLM 误用文本格式输出工具调用）。
 
     Args:
         tools: 工具定义列表
@@ -153,37 +154,12 @@ def _build_tools_section(tools: List[Dict[str, Any]] = None) -> str:
     return """
 ## 可用工具
 
-⚠️ 重要：你不需要在写作前批量查询角色。上下文中的「当前可用角色」列表已经告诉你谁在当前场景中。只查你确定要写的 1-2 个角色。
+⚠️ 重要：不需要在写作前批量查询角色。「当前可用角色」列表已足够。只查要写的 1-2 个角色。
 
-### 写角色时
+可用工具包括：get_character、get_location、get_item、search_memories、search_chapters、
+get_foreshadows、get_quests、get_writing_rule、check_consistency、check_time_consistency。
 
-- **写某个角色时**：调用 `get_character` 获取详细设定。⚠️ 只查当前场景中要写的角色，不要批量查询所有角色。
-- **提到某个场景时**：调用 `get_location` 获取场景的详细描述
-- **提到某个物品时**：调用 `get_item` 获取物品的详细信息
-- **需要回忆过去事件时**：调用 `search_memories` 搜索相关记忆
-- **检查一致性时**：调用 `check_consistency` 检查新内容是否与已有设定冲突
-- **需要验证时间逻辑时**：调用 `check_time_consistency` 检查时间是否倒流、季节是否合理、角色年龄是否正确
-
-### 可选调用的场景
-
-- **需要了解伏笔状态时**：调用 `get_foreshadows` 获取伏笔列表
-- **需要了解任务进度时**：调用 `get_quests` 获取任务列表
-- **需要参考写作风格时**：调用 `get_writing_rule` 获取写作规则
-
-### 工具列表
-
-- `get_character(name)` - 获取角色详细信息（含特征值、关系、记忆）
-- `list_characters(type)` - 列出所有角色（type: protagonist/npc/all）
-- `get_location(name)` - 获取场景详细信息（含特征值）
-- `get_item(name)` - 获取物品详细信息（含特征值、持有者）
-- `get_foreshadows(status)` - 获取伏笔列表（status: pending/ready/activated/all）
-- `get_quests(status)` - 获取任务列表（status: active/ready/all）
-- `get_writing_rule(name)` - 获取写作规则详情
-- `search_memories(query)` - 语义搜索角色记忆
-- `search_chapters(query)` - 语义搜索章节内容
-- `check_consistency(content)` - 检查新内容与已有内容的一致性
-- `check_time_consistency(content)` - 检查新内容的时间一致性（时间倒流、季节、角色年龄）
-""".strip()
+工具已通过 API 原生 function calling 提供，直接使用即可。""".strip()
 
 
 def _build_story_state_section(context: Dict[str, Any]) -> Optional[str]:
