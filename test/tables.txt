@@ -1,0 +1,15 @@
+stories: 0
+chapters: 0
+characters: 8
+locations: 0
+items: 0
+feature_definitions: 130
+entity_features: 248
+character_relationships: 0
+character_memories: 0
+writing_rules: 0
+foreshadows: 0
+quests: 0
+events: 0
+location_connections: 0
+feature_group_features: 0

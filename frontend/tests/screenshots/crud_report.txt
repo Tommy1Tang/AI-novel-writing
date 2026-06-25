@@ -1,0 +1,43 @@
+CRUD 功能测试报告
+============================================================
+
+故事:
+  [PASS] 创建
+  [PASS] 创建验证
+  [FAIL] 删除
+    错误: 未弹出确认对话框
+  [ERROR] 空名称验证
+    错误: Locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('创建故事')").last
+    - locator resolved to <button disabled class="btn btn-primary btn-md ">创建故事</button>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not enabled
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is not enabled
+    - retrying click action
+      - waiting 100ms
+    57 × waiting for element to be visible, enabled and stable
+       - element is not enabled
+     - retrying click action
+       - waiting 500ms
+
+
+角色:
+  [PASS] 创建
+  [FAIL] 删除
+    错误: 未弹出确认对话框
+
+故事列表:
+  [PASS] 数据显示
+
+故事详情:
+  [FAIL] 统计数据
+    错误: 未显示统计数据
+
+------------------------------------------------------------
+总计: 8 | 通过: 4 | 失败: 3 | 错误: 1
+通过率: 50.0%

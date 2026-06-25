@@ -1,0 +1,10 @@
+group    | parent=None                                     | 基础信息
+feature  | parent=0f227f38-05b9-485f-bba9-9d7eeb9e3fc4     | 姓名
+feature  | parent=0f227f38-05b9-485f-bba9-9d7eeb9e3fc4     | 年龄
+feature  | parent=0f227f38-05b9-485f-bba9-9d7eeb9e3fc4     | 性别
+feature  | parent=0f227f38-05b9-485f-bba9-9d7eeb9e3fc4     | 籍贯
+group    | parent=0f227f38-05b9-485f-bba9-9d7eeb9e3fc4     | 身份演变
+feature  | parent=6840cbcb-8bf2-48a8-a425-7a63e9cb8fd2     | 早期
+feature  | parent=6840cbcb-8bf2-48a8-a425-7a63e9cb8fd2     | 中期
+feature  | parent=6840cbcb-8bf2-48a8-a425-7a63e9cb8fd2     | 后期
+group    | parent=None                                     | 外貌
