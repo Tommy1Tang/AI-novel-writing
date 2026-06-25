@@ -163,10 +163,42 @@ class LightweightContextBuilder:
         if not protagonist:
             return None
 
+        # 获取主角的关键特征（年龄、性别、身份等）用于 System Prompt 锚定
+        key_features = {}
+        try:
+            from modules.common.models import EntityFeature, FeatureDefinition
+            efs = self.session.query(EntityFeature).filter(
+                EntityFeature.story_id == self.story_id,
+                EntityFeature.entity_type == "character",
+                EntityFeature.entity_id == protagonist.id,
+            ).all()
+            # 加载特征定义名称映射
+            fd_map = {}
+            fds = self.session.query(FeatureDefinition).filter(
+                FeatureDefinition.story_id == self.story_id,
+            ).all()
+            for fd in fds:
+                fd_map[fd.id] = fd.name
+            for ef in efs:
+                parts = ef.feature_path.split(".")
+                if len(parts) == 2:
+                    feat_name = fd_map.get(parts[1], parts[1])
+                    # 只取核心身份特征
+                    if feat_name in ("年龄", "性别", "身份", "职业", "年级"):
+                        try:
+                            val = json.loads(ef.feature_value) if ef.feature_value else None
+                        except (json.JSONDecodeError, TypeError):
+                            val = ef.feature_value
+                        if val:
+                            key_features[feat_name] = val
+        except Exception:
+            pass
+
         return {
             "id": protagonist.id,
             "name": protagonist.name,
             "description": protagonist.description[:100] if protagonist.description else "",
+            "key_features": key_features,
         }
 
     def _get_current_location_summary(self) -> Optional[Dict[str, Any]]:

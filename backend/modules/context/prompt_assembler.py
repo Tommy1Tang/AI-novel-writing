@@ -182,6 +182,13 @@ def _build_story_state_section(context: Dict[str, Any]) -> Optional[str]:
     if context.get("protagonist"):
         prot = context["protagonist"]
         parts.append(f"\n## 主角：{prot['name']}")
+        # 核心身份锚定 — MUST NOT 违背
+        kf = prot.get("key_features", {})
+        if kf:
+            anchor_parts = []
+            for k, v in kf.items():
+                anchor_parts.append(f"{k}={v}")
+            parts.append(f"⚠️ 核心身份锚定（绝对不能违背）：{'，'.join(anchor_parts)}")
         if prot.get("description"):
             parts.append(prot["description"])
         parts.append(f"使用 `get_character('{prot['name']}')` 获取详细信息")
