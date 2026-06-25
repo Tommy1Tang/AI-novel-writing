@@ -120,8 +120,7 @@ class StoryImporter:
     def step_import_characters(self) -> int:
         char_dir = os.path.join(self.data_dir, self.config["data_sources"].get("character_dir", "角色/"))
         if not os.path.isdir(char_dir):
-            # 尝试从 JSON 导入
-            return self._import_characters_from_json()
+            return 0
 
         md_files = glob.glob(os.path.join(char_dir, "*.md"))
         section_cfg = self.config.get("character_sections", {})
@@ -129,55 +128,57 @@ class StoryImporter:
         skip_sections = self.config.get("skip_sections", {}).get("sections", [])
 
         count = 0
+        errors = 0
         for fp in md_files:
-            name = os.path.splitext(os.path.basename(fp))[0]
-            content = self._read_file(fp)
-            if not content:
-                continue
-
-            # 解析章节
-            sections = self._parse_md_sections(content)
-
-            # 基本信息
-            basic = sections.get("## 基本信息", "")
-            age = self._extract_bullet(basic, "年龄") or ""
-            gender = self._extract_bullet(basic, "性别") or ""
-            role = self._extract_bullet(basic, "身份") or self._extract_bullet(basic, "职业") or ""
-
-            # 创建角色
-            cid = generate_id()
-            c = Character(
-                id=cid, story_id=self.story_id, name=name,
-                type="protagonist" if name == "阿哲" else "npc",
-                description=role, status="active",
-            )
-            self.session.add(c)
-            self.char_ids[name] = cid
-
-            # 填充特征值
-            for section_title, scfg in section_cfg.items():
-                gname = scfg["feature_group"]
-                text = sections.get(section_title, "")
-                if not text:
+            try:
+                name = os.path.splitext(os.path.basename(fp))[0]
+                content = self._read_file(fp)
+                if not content:
                     continue
 
-                parse_mode = scfg.get("parse_mode", "bullet_list")
-                field_map = scfg.get("field_map", {})
-                if parse_mode == "bullet_list":
-                    self._parse_bullet_features(cid, text, gname, field_map)
-                elif parse_mode == "table":
-                    self._parse_table_features(cid, text, gname, field_map)
+                sections = self._parse_md_sections(content)
 
-            # system_prompt
-            sp_parts = []
-            for sec in sp_sections:
-                if sec in sections:
-                    sp_parts.append(sections[sec])
-            if sp_parts:
-                c.system_prompt = "\n\n".join(sp_parts)
+                basic = sections.get("## 基本信息", "")
+                role = self._extract_bullet(basic, "身份") or self._extract_bullet(basic, "职业") or ""
 
-            self.session.flush()
-            count += 1
+                cid = generate_id()
+                c = Character(
+                    id=cid, story_id=self.story_id, name=name,
+                    type="protagonist" if name == "阿哲" else "npc",
+                    description=role, status="active",
+                )
+                self.session.add(c)
+                self.char_ids[name] = cid
+
+                for section_title, scfg in section_cfg.items():
+                    if not isinstance(scfg, dict):
+                        continue
+                    gname = scfg.get("feature_group", "")
+                    if not gname:
+                        continue
+                    text = sections.get(section_title, "")
+                    if not text:
+                        continue
+                    parse_mode = scfg.get("parse_mode", "bullet_list")
+                    field_map = scfg.get("field_map", {})
+                    if parse_mode == "bullet_list":
+                        self._parse_bullet_features(cid, text, gname, field_map)
+                    elif parse_mode == "table":
+                        self._parse_table_features(cid, text, gname, field_map)
+
+                sp_parts = []
+                for sec in sp_sections:
+                    if sec in sections:
+                        sp_parts.append(sections[sec])
+                if sp_parts:
+                    c.system_prompt = "\n\n".join(sp_parts)
+
+                self.session.flush()
+                count += 1
+            except Exception as e:
+                errors += 1
+                if errors <= 3:
+                    print(f"  [warn] {os.path.basename(fp)}: {e}")
 
         self.session.commit()
         return count
@@ -526,9 +527,8 @@ class StoryImporter:
         for i, m in enumerate(ts.get("months", [])):
             tu = TimeUnit(
                 id=generate_id(), story_id=self.story_id,
-                unit_type="month", name=m["name"],
-                days=m["days"], season=m.get("season"),
-                sort_order=i,
+                type="month", name=m["name"],
+                order_index=i,
             )
             self.session.add(tu)
             count += 1
@@ -537,7 +537,7 @@ class StoryImporter:
         for i, p in enumerate(ts.get("periods", [])):
             tu = TimeUnit(
                 id=generate_id(), story_id=self.story_id,
-                unit_type="period", name=p, sort_order=i,
+                type="period", name=p, order_index=i,
             )
             self.session.add(tu)
             count += 1

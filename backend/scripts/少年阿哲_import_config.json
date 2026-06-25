@@ -139,7 +139,7 @@
     "_comment": "数据源路径。支持 .md 目录和 JSON 文件。",
     "character_dir": "角色/",
     "scene_dir": "场景/",
-    "import_json": "故事名_导入.json",
+    "import_json": "少年阿哲的征服之路_导入.json",
     "npc_schedule_file": "数据/时间维度总表.md",
     "relationship_file": "数据/家庭关系总表.md",
     "_optional": ["如果某个文件不存在，对应步骤会跳过"]
