@@ -91,6 +91,13 @@ def assemble_system_prompt(context: Dict[str, Any], tools: List[Dict[str, Any]] 
         sections.append(time_section)
 
     # ═══════════════════════════════════════════════════════
+    #  4.6. 可用场景与特殊时段（动态部分 — NPCSchedule 新增）
+    # ═══════════════════════════════════════════════════════
+    scene_section = _build_scene_context_section(context)
+    if scene_section:
+        sections.append(scene_section)
+
+    # ═══════════════════════════════════════════════════════
     #  5. 索引信息（动态部分）
     # ═══════════════════════════════════════════════════════
     indexes = _build_indexes_section(context)
@@ -210,10 +217,17 @@ def _build_story_state_section(context: Dict[str, Any]) -> Optional[str]:
         parts.append(f"\n## 当前场景：{loc['name']}")
         parts.append(f"使用 `get_location('{loc['name']}')` 获取详细信息")
 
-    # 活跃角色
-    if context.get("active_characters"):
+    # 当前可用角色（优先使用日程过滤后的列表）
+    available = context.get("available_characters")
+    active = context.get("active_characters")
+    if available:
+        parts.append("\n## 当前可用角色（按时间+场景过滤）")
+        for ch in available[:15]:
+            parts.append(f"- {ch}")
+        parts.append("使用 `get_character('角色名')` 获取详细信息")
+    elif active:
         parts.append("\n## 场景中的人物")
-        for ch in context["active_characters"][:5]:
+        for ch in active[:5]:
             parts.append(f"- {ch['name']}")
         parts.append("使用 `get_character('角色名')` 获取详细信息")
 
@@ -309,6 +323,30 @@ def _build_indexes_section(context: Dict[str, Any]) -> Optional[str]:
 """.strip())
 
     return "\n\n".join(parts) if parts else None
+
+
+def _build_scene_context_section(context: Dict[str, Any]) -> Optional[str]:
+    """构建可用场景与特殊时段部分"""
+    parts = []
+
+    scenes = context.get("available_scenes")
+    if scenes:
+        parts.append("## 当前可用场景")
+        for s in scenes[:10]:
+            parts.append(f"- {s}")
+        if len(scenes) > 10:
+            parts.append(f"（共 {len(scenes)} 个场景，仅列出前10个）")
+
+    specials = context.get("active_special_periods")
+    if specials:
+        if not parts:
+            parts.append("## 当前特殊时段")
+        else:
+            parts.append("")
+        for sp in specials:
+            parts.append(f"> {sp}")
+
+    return "\n".join(parts) if parts else None
 
 
 def _build_output_format_section() -> str:
