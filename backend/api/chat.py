@@ -113,7 +113,26 @@ router = APIRouter()
 
 # 对话上下文临时存储（生产环境应使用 Redis 替代）
 # 结构：{conversation_id: [{"role": "user/assistant", "content": "..."}]}
+MAX_CONVERSATIONS = 50
 _conversation_contexts = {}
+_conversation_order = []  # LRU 追踪列表，最近使用的在末尾
+
+
+def _touch_lru(conversation_id: str):
+    """将对话标记为最近使用（移到 LRU 列表末尾）"""
+    if conversation_id in _conversation_order:
+        _conversation_order.remove(conversation_id)
+    _conversation_order.append(conversation_id)
+
+
+def _cleanup_conversations():
+    """超过 MAX_CONVERSATIONS 时移除最旧的对话（保留 30 个）"""
+    if len(_conversation_contexts) > MAX_CONVERSATIONS:
+        excess = len(_conversation_contexts) - 30
+        old_ones = _conversation_order[:excess]
+        _conversation_order[:] = _conversation_order[excess:]
+        for cid in old_ones:
+            del _conversation_contexts[cid]
 
 
 def load_settings() -> dict:
@@ -1056,6 +1075,8 @@ async def story_chat(story_id: str, request: ChatRequest):
     conversation_id = request.conversation_id or generate_id()
     if conversation_id not in _conversation_contexts:
         _conversation_contexts[conversation_id] = []
+        _touch_lru(conversation_id)
+        _cleanup_conversations()
 
     # ── 第二步：构建轻量级上下文 ──
     # LightweightContextBuilder 负责收集当前故事的摘要信息，
@@ -1078,6 +1099,7 @@ async def story_chat(story_id: str, request: ChatRequest):
     async def event_generator() -> AsyncGenerator[str, None]:
         """SSE 事件生成器（使用共享 Agent Loop）"""
         history = _conversation_contexts[conversation_id]
+        _touch_lru(conversation_id)
         full_content = ""
 
         try:
@@ -1199,7 +1221,8 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         # 解析标题：支持 Markdown 格式的 # 标题
         # 如果内容以 "# " 开头，取第一行为标题，剩余部分为正文
         content = request.content
-        title = f"第{get_next_chapter_number(session, story_id)}章"
+        next_chapter_number = get_next_chapter_number(session, story_id)
+        title = f"第{next_chapter_number}章"
         if content.startswith("# "):
             lines = content.split("\n", 1)
             title = lines[0].replace("# ", "").strip()
@@ -1209,7 +1232,7 @@ async def confirm_chapter(story_id: str, request: ConfirmRequest):
         chapter = Chapter(
             id=generate_id(),
             story_id=story_id,
-            chapter_number=get_next_chapter_number(session, story_id),
+            chapter_number=next_chapter_number,
             title=title,
             content=content,
             status="saved",
@@ -1361,6 +1384,7 @@ async def regenerate_chapter(story_id: str, request: RegenerateRequest):
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     history = _conversation_contexts[conversation_id]
+    _touch_lru(conversation_id)
     if not history:
         raise HTTPException(status_code=400, detail="No conversation history")
 

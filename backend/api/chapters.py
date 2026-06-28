@@ -171,6 +171,10 @@ async def get_chapter(story_id: str, chapter_id: str):
             created_at=chapter.created_at.isoformat() if chapter.created_at else "",
             updated_at=chapter.updated_at.isoformat() if chapter.updated_at else "",
         )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
         session.close()
 
@@ -235,6 +239,11 @@ async def update_chapter(story_id: str, chapter_id: str, data: ChapterUpdate):
             created_at=chapter.created_at.isoformat() if chapter.created_at else "",
             updated_at=chapter.updated_at.isoformat() if chapter.updated_at else "",
         )
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
         session.close()
 
@@ -270,5 +279,10 @@ async def delete_chapter(story_id: str, chapter_id: str):
         
         # 步骤 3：返回删除确认
         return {"message": "章节已删除", "id": chapter_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
         session.close()

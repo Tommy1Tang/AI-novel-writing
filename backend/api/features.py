@@ -44,7 +44,7 @@ from typing import List, Optional
 import json
 
 from modules.common.database import get_session
-from modules.common.models import FeatureDefinition
+from modules.common.models import FeatureDefinition, EntityFeature, FeatureGroupFeature
 from modules.common.utils import generate_id
 
 router = APIRouter()
@@ -343,7 +343,23 @@ async def delete_feature(story_id: str, feature_id: str):
         if not feature:
             raise HTTPException(status_code=404, detail="Feature not found")
 
-        # 步骤 2：执行物理删除
+        # 步骤 2：级联清理 — 删除关联的 EntityFeature 和 FeatureGroupFeature 记录
+        session.query(EntityFeature).filter(
+            EntityFeature.story_id == story_id,
+            EntityFeature.feature_path == feature_id
+        ).delete(synchronize_session='fetch')
+        session.query(FeatureGroupFeature).filter(
+            FeatureGroupFeature.story_id == story_id,
+            FeatureGroupFeature.feature_id == feature_id
+        ).delete(synchronize_session='fetch')
+        # 如果是 group 类型，还需清理 group_id 指向该 group 的关联
+        if feature.definition_type == 'group':
+            session.query(FeatureGroupFeature).filter(
+                FeatureGroupFeature.story_id == story_id,
+                FeatureGroupFeature.group_id == feature_id
+            ).delete(synchronize_session='fetch')
+
+        # 步骤 3：执行物理删除
         session.delete(feature)
         session.commit()
 

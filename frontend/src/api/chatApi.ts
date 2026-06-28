@@ -109,6 +109,7 @@ export function chatStream(
   onError: (error: Error) => void
 ): AbortController {
   const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 120000); // 2 min timeout
 
   fetch(`/api/stories/${storyId}/chat`, {
     method: 'POST',
@@ -157,7 +158,7 @@ export function chatStream(
                 return;
               }
             } catch {
-              // JSON 解析失败的行直接跳过（如非标准输出）
+              console.warn('SSE: failed to parse line:', line);
             }
           }
         }
@@ -170,7 +171,8 @@ export function chatStream(
       if (error.name !== 'AbortError') {
         onError(error);
       }
-    });
+    })
+    .finally(() => clearTimeout(timeoutId));
 
   return controller;
 }

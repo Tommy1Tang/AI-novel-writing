@@ -147,11 +147,7 @@ export const useForeshadowStore = create<ForeshadowStore>((set) => ({
     set({ loading: true });
     try {
       const data = await foreshadowApi.list(storyId, status);
-      if (Array.isArray(data)) {
-        set({ foreshadows: data, total: data.length, loading: false });
-      } else {
-        set({ foreshadows: data.items, total: data.total, loading: false });
-      }
+      set({ foreshadows: data, total: data.length, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

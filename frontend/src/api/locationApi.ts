@@ -4,10 +4,10 @@
  * ============================================================
  *
  * 【学习目标】
- * 本文件演示了"树形结构 + 独立 Axios 实例"的 API 封装：
+ * 本文件演示了"树形结构 + 共享 Axios 实例"的 API 封装：
  * 1. 场景支持树形层级（parent_id 自引用）和扁平列表两种查询
  * 2. 特征值按特征组分组展示（groups 字段）
- * 3. 本文件有独立的 Axios 实例（区别于从 index.ts 导入）
+ * 3. 从 ./index 导入共享的 api 实例，统一拦截器配置
  *
  * 【API 端点对照表】
  *   POST   /api/stories/:id/locations                          → 创建场景
@@ -26,21 +26,9 @@
  *   - id="2", name="东域", parent_id="1"          （世界的子场景）
  *   - id="3", name="青石村", parent_id="2"         （东域的子场景）
  *   - id="4", name="林远家", parent_id="3"         （青石村的子场景）
- *
- * 【关于独立 Axios 实例】
- *   本项目大部分 API 模块从 index.ts 导入共用的 api 实例，
- *   locationApi.ts 是唯一一个创建了独立 axios.create 实例的模块。
- *   两种方式效果一样，独立实例的好处是不会被其他模块的拦截器影响，
- *   缺点是多了一个实例占用内存。这里可以视为一种风格选择。
  */
 
-import axios from 'axios';
-
-/** 本模块专用的 Axios 实例（不依赖 index.ts） */
-const api = axios.create({
-  baseURL: '/api',
-  headers: { 'Content-Type': 'application/json' },
-});
+import api from './index';
 
 // ═══════════════════════════════════════════════════════════════
 //  类型定义

@@ -42,11 +42,8 @@ export interface StoryEvent {
   updated_at: string;
 }
 
-/** 事件列表响应接口 */
-export interface EventListResponse {
-  items: StoryEvent[];
-  total: number;
-}
+/** 事件列表响应接口（后端返回扁平数组） */
+export type EventListResponse = StoryEvent[];
 
 /** 创建事件的请求体 */
 export interface CreateEventPayload {

@@ -115,7 +115,7 @@ app = FastAPI(
 #   生产环境中请改用具体域名列表。
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],           # 允许所有来源（仅限开发环境）
+    allow_origins=["http://localhost:5173"],  # 允许前端 dev server 来源；通配符+credentials 违反 Fetch 规范
     allow_credentials=True,        # 允许携带凭证（Cookie/Token）
     allow_methods=["*"],           # 允许所有 HTTP 方法（GET/POST/PUT/DELETE 等）
     allow_headers=["*"],           # 允许所有请求头

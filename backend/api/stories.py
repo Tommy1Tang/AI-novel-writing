@@ -235,6 +235,6 @@ async def import_story(data: StoryImportData):
     """
     try:
         # data.dict() 将 Pydantic 模型转为普通字典
-        return story_service.import_story(data.dict())
+        return story_service.import_story(data.model_dump())
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

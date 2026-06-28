@@ -111,8 +111,7 @@ export const useEventStore = create<EventStore>((set, get) => ({
     set({ loading: true });
     try {
       const data = await eventApi.list(storyId, status);
-      // 兼容数组和 { items } 两种响应格式
-      set({ events: Array.isArray(data) ? data : data.items, loading: false });
+      set({ events: data, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

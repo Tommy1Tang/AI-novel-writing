@@ -49,10 +49,8 @@ export interface Foreshadow {
   updated_at: string;
 }
 
-export interface ForeshadowListResponse {
-  items: Foreshadow[];
-  total: number;
-}
+/** 伏笔列表响应接口（后端返回扁平数组） */
+export type ForeshadowListResponse = Foreshadow[];
 
 export interface ForeshadowCreatePayload {
   content: string;

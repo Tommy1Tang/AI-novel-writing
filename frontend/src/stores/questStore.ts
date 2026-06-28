@@ -110,11 +110,7 @@ export const useQuestStore = create<QuestStore>((set) => ({
     set({ loading: true });
     try {
       const data = await questApi.list(storyId, status);
-      // 兼容后端返回数组或 { items } 对象
-      set({
-        quests: Array.isArray(data) ? data : data.items,
-        loading: false,
-      });
+      set({ quests: data, loading: false });
     } catch (error) {
       set({ loading: false });
       throw error;

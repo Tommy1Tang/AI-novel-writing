@@ -44,11 +44,8 @@ export interface Quest {
   updated_at: string;
 }
 
-/** 任务列表响应接口 */
-export interface QuestListResponse {
-  items: Quest[];
-  total: number;
-}
+/** 任务列表响应接口（后端返回扁平数组） */
+export type QuestListResponse = Quest[];
 
 /** 创建任务的请求体 */
 export interface CreateQuestPayload {

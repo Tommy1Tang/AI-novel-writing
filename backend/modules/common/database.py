@@ -68,6 +68,10 @@ def get_db_path(story_id: str) -> str:
     return os.path.join(db_dir, "story.db")
 
 
+# 引擎缓存：避免为同一故事重复创建 SQLAlchemy 引擎
+_engines = {}
+
+
 def get_engine(story_id: str):
     """
     获取故事数据库的 SQLAlchemy 引擎
@@ -80,8 +84,7 @@ def get_engine(story_id: str):
     每个故事对应一个独立的 SQLite 引擎。这意味着：
     - 每个引擎连接到不同的 .db 文件
     - 引擎之间完全隔离，一个故事的操作不会影响另一个
-    - 但每次调用 get_engine 都会创建新引擎，没有复用
-      这是一个有待优化的点：可以为每个 story_id 缓存 Engine 实例
+    - 通过 _engines 缓存复用已创建的引擎实例
 
     DEBUG 模式下 echo=True 会输出所有 SQL 语句到控制台，
     这对调试非常有用，但生产环境要关闭。
@@ -92,10 +95,17 @@ def get_engine(story_id: str):
     Returns:
         SQLAlchemy Engine 实例
     """
-    db_path = get_db_path(story_id)
-    # SQLite 连接 URL 格式：sqlite:///绝对路径
-    # 三个斜杠：sqlite:// 协议前缀 + / 表示绝对路径
-    return create_engine(f"sqlite:///{db_path}", echo=settings.DEBUG)
+    if story_id not in _engines:
+        db_path = get_db_path(story_id)
+        # SQLite 连接 URL 格式：sqlite:///绝对路径
+        # 三个斜杠：sqlite:// 协议前缀 + / 表示绝对路径
+        _engines[story_id] = create_engine(f"sqlite:///{db_path}", echo=settings.DEBUG)
+    return _engines[story_id]
+
+
+def clear_engine_cache():
+    """清空引擎缓存，释放所有数据库连接"""
+    _engines.clear()
 
 
 def get_session(story_id: str):

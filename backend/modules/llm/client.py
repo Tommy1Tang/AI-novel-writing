@@ -690,6 +690,10 @@ class LLMClient:
             - finish_reason: 结束原因（"stop"/"tool_calls"/"length"/"none"）
             - usage: token 用量统计（含 prompt_tokens, completion_tokens）
         """
+        # ── 防御：API 可能返回非 dict 类型（如空响应、错误 HTML） ──
+        if not isinstance(data, dict):
+            return {"content": "", "finish_reason": "error", "tool_calls": None}
+
         choices = data.get("choices", [])
         if not choices:
             # ── 空响应处理 ──
