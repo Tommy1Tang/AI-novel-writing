@@ -69,7 +69,7 @@ from typing import List, Optional
 import json
 
 from modules.common.database import get_session
-from modules.common.models import Character, CharacterTimeState, EntityFeature, FeatureDefinition
+from modules.common.models import Character, CharacterMemory, CharacterRelationship, CharacterTimeState, EntityFeature, FeatureDefinition
 from modules.common.utils import generate_id
 
 router = APIRouter()
@@ -418,12 +418,29 @@ async def delete_character(story_id: str, character_id: str):
             raise HTTPException(status_code=404, detail="Character not found")
 
         # ── 级联删除特征值 ──
-        # 先删除关联数据，再删除主记录
-        # 顺序很重要：如果先删 Character，外键约束（如果有）会阻止 EntityFeature 的删除
         session.query(EntityFeature).filter(
             EntityFeature.entity_type == "character",
             EntityFeature.entity_id == character_id,
             EntityFeature.story_id == story_id
+        ).delete()
+
+        # ── 级联删除角色记忆 ──
+        session.query(CharacterMemory).filter(
+            CharacterMemory.character_id == character_id,
+            CharacterMemory.story_id == story_id
+        ).delete()
+
+        # ── 级联删除角色关系（该角色参与的双方关系全部删除）──
+        session.query(CharacterRelationship).filter(
+            CharacterRelationship.story_id == story_id,
+            (CharacterRelationship.character_id_1 == character_id) |
+            (CharacterRelationship.character_id_2 == character_id)
+        ).delete()
+
+        # ── 级联删除角色时间状态 ──
+        session.query(CharacterTimeState).filter(
+            CharacterTimeState.character_id == character_id,
+            CharacterTimeState.story_id == story_id
         ).delete()
 
         session.delete(character)
