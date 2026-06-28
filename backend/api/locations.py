@@ -36,7 +36,7 @@ from typing import List, Optional
 import json
 
 from modules.common.database import get_session
-from modules.common.models import Location, EntityFeature, FeatureDefinition
+from modules.common.models import Location, EntityFeature, FeatureDefinition, Item
 from modules.common.utils import generate_id
 
 router = APIRouter()
@@ -356,7 +356,14 @@ async def delete_location(story_id: str, location_id: str):
             Location.story_id == story_id
         ).update({"parent_id": None})
 
-        # 步骤 4：删除场景本身
+        # 步骤 4：清理以该场景为持有者的物品（解绑而非删除）
+        session.query(Item).filter(
+            Item.holder_type == "location",
+            Item.holder_id == location_id,
+            Item.story_id == story_id
+        ).update({Item.holder_id: None, Item.holder_type: None})
+
+        # 步骤 5：删除场景本身
         session.delete(location)
         session.commit()
 

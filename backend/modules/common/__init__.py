@@ -7,7 +7,7 @@
 包含的子模块：
 - database: 数据库连接管理（SQLite 多数据库架构）
 - models: SQLAlchemy ORM 数据模型定义（所有业务表结构）
-- exceptions: 自定义业务异常层次结构（统一错误处理）
+# - exceptions: moved to _backup/exceptions.py.backup (unused)
 - utils: 通用工具函数（ID 生成、JSON 处理、分页等）
 - import_utils: 批量导入工具（EAV 特征组递归处理）
 
@@ -45,14 +45,4 @@
 # 这样业务模块可以写 from modules.common import Base 而不是
 # from modules.common.database import Base
 from modules.common.database import Base, get_session, get_engine, init_story_db, get_db_path
-from modules.common.exceptions import (
-    StoryEngineException,
-    StoryNotFoundException,
-    CharacterNotFoundException,
-    LocationNotFoundException,
-    ItemNotFoundException,
-    FeatureNotFoundException,
-    ImportValidationError,
-    LLMException,
-)
 from modules.common.utils import generate_id, json_serialize, json_deserialize, format_error, format_success, paginate

@@ -72,8 +72,8 @@ class Settings(BaseSettings):
     DEBUG: bool = True                  # True 时输出 SQL 日志 + 热重载
 
     # ==================== 服务运行配置 ====================
-    HOST: str = "0.0.0.0"
-    # ^ 0.0.0.0 表示监听所有网络接口。开发时如只需本机访问，可改为 127.0.0.1
+    HOST: str = "127.0.0.1"
+    # ^ 127.0.0.1 仅本机访问，生产环境需改为 0.0.0.0 或通过 .env 覆盖
     PORT: int = 11259       # 选择一个不太常见的端口避免冲突
 
     # ==================== 数据存储配置 ====================
@@ -82,7 +82,7 @@ class Settings(BaseSettings):
     # - stories/{story_id}/story.db（每个故事的独立数据库）
     # - chroma/（向量索引持久化目录）
     # - settings.json（用户运行时配置）
-    DATA_DIR: str = "./data"
+    DATA_DIR: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
     # ==================== LLM API 配置 ====================
     # LLM_PROVIDER 决定使用哪个 API 客户端适配器

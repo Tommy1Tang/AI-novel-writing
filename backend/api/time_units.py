@@ -244,6 +244,12 @@ async def delete_time_unit(story_id: str, unit_id: str):
         if not unit:
             raise HTTPException(status_code=404, detail="时间单位不存在")
 
+        # Before deleting, set child units' parent_id to None
+        session.query(TimeUnit).filter(
+            TimeUnit.parent_id == unit_id,
+            TimeUnit.story_id == story_id
+        ).update({"parent_id": None})
+
         session.delete(unit)  # 物理删除
         session.commit()
         return {"success": True}

@@ -77,7 +77,6 @@ input_schema 格式），在 _build_payload() 中统一转为 OpenAI 的 functio
             print(chunk["content"], end="")
 """
 
-import os
 import json
 import logging
 import asyncio
@@ -86,57 +85,9 @@ from typing import AsyncGenerator, Optional, List, Dict, Any
 import httpx
 
 from config import settings
+from modules.common.utils import load_user_settings
 
 logger = logging.getLogger(__name__)
-
-# 用户配置文件路径（通过前端设置页面修改）
-SETTINGS_FILE = os.path.join(settings.DATA_DIR, "settings.json")
-
-
-# ╔══════════════════════════════════════════════════════════════════════════════╗
-# ║  配置加载函数                                                              ║
-# ║                                                                              ║
-# ║  这里是整个 LLM 配置体系的起点。settings.json 是用户通过前端设置页面写入的  ║
-# ║  配置文件，它的优先级高于代码中 config.py 的默认值。这样用户可以在不修改    ║
-# ║  代码的前提下自由切换 LLM 供应商、模型和参数。                             ║
-# ║                                                                              ║
-# ║  配置查找链（从高到低）：                                                    ║
-# ║  1. settings.json 中的字段（用户在浏览器中设置）                            ║
-# ║  2. config.py 中的默认值常量（代码内置）                                    ║
-# ║  3. .env 环境变量（极少使用，仅作为兜底）                                  ║
-# ║                                                                              ║
-# ║  为什么不用环境变量作为主要配置方式？                                        ║
-# ║  - 环境变量对非技术用户不友好                                               ║
-# ║  - 前端设置页面需要可读写的持久化存储                                       ║
-# ║  - JSON 文件格式天然支持前端的设置表单                                      ║
-# ║                                                                              ║
-# ║  为什么要有异常处理？                                                        ║
-# ║  - 文件可能在写入过程中被损坏（突然断电等）                                 ║
-# ║  - 用户可能手动编辑导致 JSON 格式错误                                       ║
-# ║  - 出现异常时返回空字典，让上游回退到默认配置                               ║
-# ╚══════════════════════════════════════════════════════════════════════════════╝
-def _load_settings() -> dict:
-    """
-    从 settings.json 加载用户配置
-
-    用户通过前端设置页面保存的配置会写入此文件，
-    优先级高于 config.py 中的默认值。
-
-    注意：这个函数是模块级函数而非 LLMClient 的方法，因为它不依赖客户端状态，
-    是纯粹的 IO 读取操作。每次调用都会重新读取文件，确保获取最新配置。
-    缓存逻辑在 LLMClient._get_config() 中处理。
-
-    Returns:
-        配置字典，文件不存在或解析失败时返回空字典
-    """
-    if os.path.exists(SETTINGS_FILE):
-        try:
-            with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            # 异常处理是防御性编程：宁可回退默认配置，也不让整个应用崩溃
-            logger.warning(f"Failed to load settings: {e}")
-    return {}
 
 
 # ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -214,7 +165,7 @@ class LLMClient:
             配置字典，包含 api_key, base_url, model, temperature, max_tokens
         """
         if self._config is None:
-            saved = _load_settings()
+            saved = load_user_settings()
             # saved.get("key", default) 实现了配置优先级：
             # saved 中有值 → 优先使用（用户自定义）
             # saved 中无值 → 回退 default（代码默认）

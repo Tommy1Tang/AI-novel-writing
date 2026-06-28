@@ -29,9 +29,9 @@
 """
 
 from typing import List, Optional
+from fastapi import HTTPException
 from modules.story.repository import StoryRepository
 from modules.story.schemas import StoryCreate, StoryUpdate, StoryResponse, StoryListResponse
-from modules.common.exceptions import StoryNotFoundException
 
 
 class StoryService:
@@ -133,7 +133,7 @@ class StoryService:
         """
         story = self.repo.get_by_id(story_id)
         if not story:
-            raise StoryNotFoundException(story_id)
+            raise HTTPException(status_code=404, detail=f"Story not found: {story_id}")
 
         # 加载统计信息
         stats = self.repo.get_stats(story_id)
@@ -220,7 +220,7 @@ class StoryService:
         )
 
         if not story:
-            raise StoryNotFoundException(story_id)
+            raise HTTPException(status_code=404, detail=f"Story not found: {story_id}")
 
         # 更新后重新加载统计数据
         stats = self.repo.get_stats(story_id)
@@ -257,7 +257,7 @@ class StoryService:
         """
         success = self.repo.delete(story_id)
         if not success:
-            raise StoryNotFoundException(story_id)
+            raise HTTPException(status_code=404, detail=f"Story not found: {story_id}")
         return True
 
     def get_deleted_stories(self) -> list:
@@ -304,7 +304,7 @@ class StoryService:
         """
         success = self.repo.physical_delete(story_id)
         if not success:
-            raise StoryNotFoundException(story_id)
+            raise HTTPException(status_code=404, detail=f"Story not found: {story_id}")
         return True
 
     def export_story(self, story_id: str) -> dict:
@@ -325,7 +325,7 @@ class StoryService:
         """
         data = self.repo.export_story(story_id)
         if not data:
-            raise StoryNotFoundException(story_id)
+            raise HTTPException(status_code=404, detail=f"Story not found: {story_id}")
         return data
 
     def import_story(self, data: dict) -> StoryResponse:

@@ -105,7 +105,6 @@ from modules.llm import llm_client
 from modules.context.lightweight_builder import LightweightContextBuilder
 from modules.context.prompt_assembler import assemble_system_prompt
 from modules.context.story_tools import STORY_TOOLS, StoryToolHandlers
-import os
 
 logger = logging.getLogger(__name__)
 
@@ -133,15 +132,6 @@ def _cleanup_conversations():
         _conversation_order[:] = _conversation_order[excess:]
         for cid in old_ones:
             del _conversation_contexts[cid]
-
-
-def load_settings() -> dict:
-    """从 settings.json 加载配置"""
-    settings_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'settings.json')
-    if os.path.exists(settings_path):
-        with open(settings_path, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    return {}
 
 
 # ==================== 请求模型 ====================

@@ -33,27 +33,12 @@ import os
 import json
 
 from config import settings
+from modules.common.utils import load_user_settings
 
 router = APIRouter()
 
 # 设置文件路径：位于 data/settings.json
 SETTINGS_FILE = os.path.join(settings.DATA_DIR, "settings.json")
-
-
-def load_settings() -> dict:
-    """
-    从 settings.json 文件加载系统设置。
-
-    与使用 SQLite 数据库的其他模块不同，系统设置使用 JSON 文件存储，
-    因为设置数据量小且结构简单，JSON 文件更便于手动编辑和版本管理。
-
-    Returns:
-        dict: 设置字典，文件不存在时返回空字典
-    """
-    if os.path.exists(SETTINGS_FILE):
-        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
 
 
 def save_settings(data: dict):
@@ -83,7 +68,7 @@ async def get_api_settings():
     Returns:
         dict: 包含 provider, api_key, base_url, model 的配置字典
     """
-    saved = load_settings()
+    saved = load_user_settings()
     return {
         "provider": saved.get("provider", settings.LLM_PROVIDER),
         "api_key": saved.get("api_key", ""),
@@ -110,7 +95,7 @@ async def update_api_settings(data: dict):
     Returns:
         dict: 更新确认信息
     """
-    saved = load_settings()
+    saved = load_user_settings()
 
     # 部分更新：只修改请求中提供的字段
     if "provider" in data:
@@ -139,7 +124,7 @@ async def test_api_connection():
     Returns:
         dict: {"success": True/False, "message": "详细说明"}
     """
-    saved = load_settings()
+    saved = load_user_settings()
 
     api_key = saved.get("api_key", "")
     base_url = saved.get("base_url", settings.LLM_BASE_URL)
@@ -184,7 +169,7 @@ async def get_prompt_settings():
     Returns:
         dict: 包含 system_prompt 字段
     """
-    saved = load_settings()
+    saved = load_user_settings()
     return {
         "system_prompt": saved.get("system_prompt", "")
     }
@@ -202,7 +187,7 @@ async def update_prompt_settings(data: dict):
     Returns:
         dict: 更新确认信息
     """
-    saved = load_settings()
+    saved = load_user_settings()
 
     if "system_prompt" in data:
         saved["system_prompt"] = data["system_prompt"]
@@ -225,7 +210,7 @@ async def get_generation_params():
     Returns:
         dict: 包含 temperature, max_tokens, top_p 的字典
     """
-    saved = load_settings()
+    saved = load_user_settings()
     return {
         "temperature": saved.get("temperature", 0.7),
         "max_tokens": saved.get("max_tokens", 4096),
@@ -247,7 +232,7 @@ async def update_generation_params(data: dict):
     Returns:
         dict: 更新确认信息
     """
-    saved = load_settings()
+    saved = load_user_settings()
 
     if "temperature" in data:
         saved["temperature"] = data["temperature"]

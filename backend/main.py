@@ -49,8 +49,9 @@ HTTP 请求
 访问 http://127.0.0.1:11259/docs 查看 Swagger API 文档。
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 import os
 
 from config import settings
@@ -177,6 +178,24 @@ app.include_router(season_configs_router, prefix="/api/stories/{story_id}/season
 # 系统设置（顶级路由，不归属于具体故事）
 # 路由前缀 /api/settings，管理全局配置
 app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
+
+
+# ==================== 全局异常处理器 ====================
+
+@app.exception_handler(500)
+async def internal_error_handler(request: Request, exc: Exception):
+    # Don't leak tracebacks in production
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"}
+    )
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "Not found"}
+    )
 
 
 # ==================== 根路径端点 ====================

@@ -20,7 +20,10 @@
 
 import uuid
 import json
+import os
 from typing import Any, Dict, List, Optional
+
+from config import settings
 
 
 def generate_id() -> str:
@@ -148,6 +151,26 @@ def format_success(data: Any = None, message: str = "success") -> Dict:
     if data is not None:
         response["data"] = data
     return response
+
+
+def load_user_settings() -> dict:
+    """
+    从 data/settings.json 加载用户运行时配置。
+
+    用户通过前端设置页面保存的 LLM 配置（provider、api_key、模型等）
+    写入此文件。优先级高于 config.py 中的代码默认值。
+
+    Returns:
+        配置字典，文件不存在或解析失败时返回空字典
+    """
+    path = os.path.join(settings.DATA_DIR, "settings.json")
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {}
 
 
 def paginate(items: List, page: int = 1, page_size: int = 20) -> Dict:
