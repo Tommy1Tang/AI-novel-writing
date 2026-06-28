@@ -114,6 +114,10 @@ async def create_character(story_id: str, data: dict):
     """
     session = get_session(story_id)
     try:
+        # ── 名称校验 ──
+        if not data.get("name", "").strip():
+            raise HTTPException(status_code=400, detail="角色名称不能为空")
+
         character = Character(
             id=generate_id(),
             story_id=story_id,

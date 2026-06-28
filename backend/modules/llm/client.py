@@ -80,6 +80,7 @@ input_schema 格式），在 _build_payload() 中统一转为 OpenAI 的 functio
 import os
 import json
 import logging
+import asyncio
 from typing import AsyncGenerator, Optional, List, Dict, Any
 
 import httpx
@@ -177,6 +178,8 @@ class LLMClient:
     Attributes:
         _config: 缓存的配置字典，首次使用时加载
     """
+
+    MAX_RETRIES = 3
 
     def __init__(self):
         """初始化客户端，配置延迟到首次调用时加载"""
@@ -451,15 +454,27 @@ class LLMClient:
             stream=False,
         )
 
-        # ── 发送请求 ──
-        # 每次调用都创建新的 AsyncClient，而不是复用全局 client：
-        # 好处是连接池自动管理，坏处是每次都有 TCP 握手开销
-        # 但对于非高频调用的写作场景来说，这点开销可以忽略
-        # 超时 120 秒：长文本生成可能需要较长时间
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(url, headers=headers, json=payload)
-            response.raise_for_status()
-            data = response.json()
+        # ── 发送请求（含自动重试）──
+        # 仅对网络层异常（超时/连接失败）重试，HTTP 错误直接抛出
+        # 重试间隔：1s → 2s → 4s（指数退避）
+        last_error = None
+        for attempt in range(self.MAX_RETRIES):
+            try:
+                async with httpx.AsyncClient(timeout=120.0) as client:
+                    response = await client.post(url, headers=headers, json=payload)
+                    response.raise_for_status()
+                    data = response.json()
+                    break
+            except (httpx.TimeoutException, httpx.ConnectError) as e:
+                last_error = e
+                if attempt == self.MAX_RETRIES - 1:
+                    raise
+                sleep_time = 2 ** attempt  # 1s, 2s, 4s
+                logger.warning(
+                    f"LLM request failed (attempt {attempt + 1}/{self.MAX_RETRIES}): {e}, "
+                    f"retrying in {sleep_time}s"
+                )
+                await asyncio.sleep(sleep_time)
 
         # ── 解析响应 ──
         # 将 OpenAI API 原始响应转为内部标准格式
