@@ -31,5 +31,8 @@ Thumbs.db
 .env
 .env.local
 
+# Import configs (user-specific data)
+backend/scripts/*_import_config.json
+
 # Backup / deprecated docs
 _backup/
